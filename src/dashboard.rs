@@ -206,6 +206,10 @@ impl Dashboard {
             pending_filter_apply: false,
         };
 
+        if dashboard.visible_widgets.filters {
+            dashboard.filter_tree.sync_from_params(&dashboard.params);
+        }
+
         // One flash for everything startup found wrong: a second call would
         // replace the first message rather than add to it.
         let startup_errors: Vec<String> = config_errors.into_iter().chain(probe_errors).collect();
@@ -1210,6 +1214,9 @@ fn help_lines() -> Vec<Line<'static>> {
         header("  Filter sidebar"),
         row("Up / Down", "Navigate"),
         row("Enter", "Edit field / toggle item"),
+        row("Left / Right", "Move within a filter"),
+        row("Home / End", "Start / end of filter"),
+        row("Ctrl+U / Ctrl+W", "Clear field / delete previous word"),
         row("Ctrl+S", "Save filters"),
         Line::raw(""),
         Line::from(Span::styled(
