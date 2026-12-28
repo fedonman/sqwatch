@@ -1,0 +1,3 @@
+#!/bin/sh
+. "${0%/*}/common.sh"
+echo "JobId=$3 JobName=train_model JobState=RUNNING WorkDir=$HOME Command=$HOME/run.sh StdOut=$HOME/train.out StdErr=$HOME/train.err"

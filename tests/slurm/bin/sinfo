@@ -1,0 +1,7 @@
+#!/bin/sh
+. "${0%/*}/common.sh"
+case "$*" in
+    "-h -o %R") printf 'gpu\ncpu\n' ;;
+    "-h -N -o %N") printf 'node02\nnode01\nnode02\n' ;;
+    *) exit 2 ;;
+esac

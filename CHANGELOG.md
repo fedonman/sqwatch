@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Integration tests run sqwatch against fake SLURM commands and check the arguments and call counts without a cluster. [PR #69](https://github.com/fedonman/sqwatch/pull/69)
+
 ## [0.3.0] - 2026-10-01
 
 ### Added

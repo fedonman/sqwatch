@@ -1,0 +1,22 @@
+#!/bin/sh
+. "${0%/*}/common.sh"
+if [ "$1" = --version ]; then
+    echo "slurm 24.11.0"
+    exit 0
+fi
+
+# Dashboard and QueryParams request the same fixture in different orders.
+while [ "$1" != --format ]; do shift; done
+PATH=/usr/bin:/bin awk -F'|' -v fmt="$2" '
+    BEGIN {
+        split("%i %j %u %T %M %N %C %m %P %q", columns, " ")
+        for (i in columns) field[columns[i]] = i
+        n = split(fmt, requested, "\037")
+    }
+    {
+        for (i = 1; i <= n; i++) {
+            col = field[requested[i]]
+            printf "%s%s", (col ? $col : "N/A"), (i == n ? "\n" : "\037")
+        }
+    }
+' "${0%/*}/../../fixtures/squeue_default.txt"
