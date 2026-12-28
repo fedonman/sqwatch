@@ -32,6 +32,10 @@ impl WrapIndex {
             self.width = width;
             self.indexed = 0;
         }
+        if self.indexed == 0 {
+            self.lines.clear();
+            self.rows = 0;
+        }
         if self.indexed != text.len() {
             self.extend(text);
         }
@@ -168,6 +172,24 @@ mod tests {
 
         index.text_changed("aaaa aaaa", "aaaaaaaaa");
         assert_eq!(index.rows("aaaaaaaaa", 4), whole_rows("aaaaaaaaa", 4));
+    }
+
+    #[test]
+    fn clearing_and_refilling_a_log_matches_a_fresh_index() {
+        for notify in [true, false] {
+            let mut index = WrapIndex::default();
+            let mut old = "";
+            for text in [LOG, "", "new"] {
+                if notify {
+                    index.text_changed(old, text);
+                }
+                let mut fresh = WrapIndex::default();
+                assert_eq!(index.rows(text, 20), fresh.rows(text, 20));
+                // Row 2 is inside a wrapped line in LOG. Clearing must reset its skip.
+                assert_eq!(index.window(text, 2, 1), fresh.window(text, 2, 1));
+                old = text;
+            }
+        }
     }
 
     #[test]

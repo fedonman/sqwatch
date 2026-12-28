@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keyboard help scrolls on short terminals and keeps the close shortcut visible. [PR #133](https://github.com/fedonman/sqwatch/pull/133)
 - Help and version flags reject extra arguments with exit status 2. [PR #135](https://github.com/fedonman/sqwatch/pull/135)
 - Concurrent fake Slurm commands now fail exactly once per program in `fail-first` scenarios. [PR #137](https://github.com/fedonman/sqwatch/pull/137)
+- Clearing a log resets the cached wrapped row count and scroll window. [PR #169](https://github.com/fedonman/sqwatch/pull/169)
 
 ## [0.4.0] - 2026-12-28
 
