@@ -565,4 +565,23 @@ mod tests {
         assert_eq!(table.marked_job_ids(), ["3", "1"]);
         assert_eq!(table.tbl_state.selected(), Some(1));
     }
+
+    #[test]
+    fn a_vanished_job_leaves_the_cursor_on_its_row_but_no_mark() {
+        let mut table = JobTable::new();
+        table.set_jobs(vec![job("1"), job("2"), job("3")]);
+        table.advance();
+        table.flip_selection();
+
+        table.set_jobs(vec![job("1"), job("3")]);
+        assert_eq!(table.focused_job().unwrap().job_id, "3");
+        assert!(table.marked.is_empty());
+
+        table.set_jobs(vec![job("1")]);
+        assert_eq!(table.focused_job().unwrap().job_id, "1");
+        table.set_jobs(vec![]);
+        assert_eq!(table.tbl_state.selected(), None);
+        table.set_jobs(vec![job("4")]);
+        assert_eq!(table.focused_job().unwrap().job_id, "4");
+    }
 }

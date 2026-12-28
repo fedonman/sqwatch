@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `Array` and `Task` columns with `Ctrl+C` or press `g` to group tasks by parent and see counts by state. `Ctrl+X` on a group asks before cancelling the whole array. [PR #80](https://github.com/fedonman/sqwatch/pull/80)
 - Press `Enter` on a job to see its dependencies, time limit and all other cached `scontrol` fields in a scrollable popup. [PR #81](https://github.com/fedonman/sqwatch/pull/81)
 - Press `Enter` on a pending job to see the scheduler's estimated start time and a breakdown of its priority by factor. [PR #82](https://github.com/fedonman/sqwatch/pull/82)
+- Test keyboard shortcuts for filters, columns, widgets and output panes, and check where the cursor lands when a job disappears. [PR #83](https://github.com/fedonman/sqwatch/pull/83)
 
 ### Changed
 
