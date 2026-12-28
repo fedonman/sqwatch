@@ -151,6 +151,18 @@ fn invalid_saved_name_regex_warns_and_keeps_user_filter() {
 }
 
 #[test]
+fn invalid_saved_job_id_regex_warns_and_keeps_the_name_filter() {
+    with_slurm("ok", || {
+        let dashboard =
+            start_with_saved_filters(r#"{"job_id_pattern":"[","name_pattern":"^train"}"#);
+        assert!(dashboard.params.job_id_pattern.is_none());
+        assert!(dashboard.notice.contains("Invalid saved job ID regex"));
+        assert_eq!(dashboard.table.jobs.len(), 1);
+        assert_eq!(dashboard.table.jobs[0].job_id, "1001");
+    });
+}
+
+#[test]
 fn unknown_saved_states_warn_and_keep_known_states() {
     with_slurm("ok", || {
         let dashboard = start_with_saved_filters(r#"{"statuses":["RUNNIN","PD","BAD","RUNNING"]}"#);
@@ -247,6 +259,98 @@ fn invalid_saved_account_warns_and_preserves_the_user() {
         let query = &calls("squeue")[1];
         assert!(!query.iter().any(|arg| arg == "--account"));
         assert!(query.windows(2).any(|args| args == ["--user", "alice"]));
+    });
+}
+
+#[test]
+fn job_id_filter_matches_array_rows_before_grouping_with_id_hidden() {
+    use KeyCode::*;
+
+    with_slurm("arrays", || {
+        save_columns(&[JobField::Name], &[]).unwrap();
+        save_layout(&VisibleWidgets {
+            filters: true,
+            ..VisibleWidgets::default()
+        })
+        .unwrap();
+        save_filters(&QueryParams {
+            job_id_pattern: Some("^12345_".into()),
+            ..QueryParams::default()
+        })
+        .unwrap();
+        let mut dashboard = Dashboard::new().unwrap();
+        assert_eq!(dashboard.params.columns(), ["%j", "%i", "%T"]);
+        assert!(
+            !calls("squeue")[1]
+                .iter()
+                .any(|arg| arg.starts_with("--jobs"))
+        );
+        let ids: Vec<_> = dashboard
+            .table
+            .jobs
+            .iter()
+            .map(|j| j.job_id.as_str())
+            .collect();
+        assert_eq!(ids, ["12345_7", "12345_[8-5000%10]", "12345_6"]);
+
+        let screen = press(&mut dashboard, BackTab.into());
+        for label in [
+            "Username",
+            "Job Name",
+            "Account",
+            "Job ID",
+            "^12345_",
+            "States (all)",
+        ] {
+            assert!(screen.contains(label), "{screen}");
+        }
+        for key in [Down, Down, Down, Enter, Char('7'), Char('$'), Char('[')] {
+            press(&mut dashboard, key.into());
+        }
+        let save = KeyEvent::new(Char('s'), KeyModifiers::CONTROL);
+        press(&mut dashboard, save);
+        assert!(dashboard.filter_tree.is_editing());
+        assert_eq!(dashboard.params.job_id_pattern.as_deref(), Some("^12345_"));
+        assert_eq!(
+            load_filters().unwrap().unwrap().job_id_pattern.as_deref(),
+            Some("^12345_")
+        );
+
+        press(&mut dashboard, Backspace.into());
+        press(&mut dashboard, save);
+        let mut restored = Dashboard::new().unwrap();
+        assert_eq!(restored.params.job_id_pattern.as_deref(), Some("^12345_7$"));
+        assert_eq!(restored.table.jobs.len(), 1);
+        assert_eq!(restored.table.jobs[0].job_id, "12345_7");
+        let grouped = press(&mut restored, Char('g').into());
+        assert!(grouped.contains("12345  1 task"), "{grouped}");
+    });
+}
+
+#[test]
+fn clearing_a_task_id_that_only_occurs_in_a_range_restores_the_queue() {
+    use KeyCode::*;
+
+    with_slurm("arrays", || {
+        let mut dashboard = start_with_saved_filters(r#"{"job_id_pattern":"^12345_8$"}"#);
+        assert!(dashboard.table.jobs.is_empty());
+        dashboard.visible_widgets.filters = true;
+        dashboard.focus = FocusWidget::Sidebar;
+        dashboard.filter_tree.sync_from_params(&dashboard.params);
+        for key in [Down, Down, Down, Enter] {
+            press(&mut dashboard, key.into());
+        }
+        let ctrl = |ch| KeyEvent::new(Char(ch), KeyModifiers::CONTROL);
+        press(&mut dashboard, ctrl('u'));
+        press(&mut dashboard, ctrl('s'));
+        assert!(dashboard.params.job_id_pattern.is_none());
+        assert!(load_filters().unwrap().unwrap().job_id_pattern.is_none());
+        let start = std::time::Instant::now();
+        while dashboard.table.jobs.is_empty() {
+            assert!(start.elapsed().as_secs() < 5, "filter was not cleared");
+            send(&mut dashboard, Signal::Timer);
+        }
+        assert_eq!(dashboard.table.jobs.len(), 4);
     });
 }
 

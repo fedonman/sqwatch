@@ -21,7 +21,7 @@ A lightweight terminal UI for watching and managing SLURM job queues in real tim
 ## Features
 
 - **Live queue view.** An auto-refreshing job table with color-coded states (pending, running, failed, completed, suspended, out of memory, and so on). Your selection and cursor position survive each refresh, and jobs are fetched on a background thread so the UI never stalls.
-- **Filtering.** A persistent sidebar filters by user (exact or regex), job name (regex), account (exact), state, partition, QoS, or node. Partitions, QoS values, and nodes are read from the cluster automatically. Filter settings are saved to disk and restored the next time you launch.
+- **Filtering.** A persistent sidebar filters by user (exact or regex), job name or ID (regex), account (exact), state, partition, QoS, or node. Partitions, QoS values, and nodes are read from the cluster automatically. Filter settings are saved to disk and restored the next time you launch.
 - **Column configuration.** Choose which `squeue` fields to show, reorder them, and set multi-level sort priorities. Column settings are saved too.
 - **Script inspector.** View the submission script for any job, with syntax highlighting through [`bat`](https://github.com/sharkdp/bat) when it is installed, or plain text with line numbers when it isn't. Scripts load on a background thread.
 - **Log viewer.** Tail stdout and stderr logs in real time. Changes to the files are picked up automatically with the `notify` crate.
@@ -109,7 +109,7 @@ Settings are stored in `~/.config/sqwatch/` (or `$XDG_CONFIG_HOME/sqwatch/`):
 
 | File | Contents |
 |------|----------|
-| `filters.json` | The saved filter set (user, name pattern, account, states, partitions, QoS, nodes) |
+| `filters.json` | The saved filter set (user, name pattern, account, job ID pattern, states, partitions, QoS, nodes) |
 | `columns.json` | Visible columns and sort order |
 | `layout.json` | Widget visibility, custom widget definitions and the table's share of the width (`table_percent`) |
 | `settings.json` | Auto-refresh interval in seconds (`refresh_secs`) |
@@ -193,6 +193,10 @@ An exact username such as `alice` goes directly to `squeue --user alice`.
 Use a regex such as `^ali` for a prefix or `.*ali.*` for a substring. sqwatch matches these patterns locally after fetching jobs for all users.
 
 Enter one exact Slurm account in **Account** to restrict the queue to that allocation. For example, `lab.2026` adds `--account lab.2026` to the query even when the Account column is hidden. You can combine this with **Username** or leave **Account** blank to include all accounts.
+
+**Job ID** matches a regex against each ID returned by `squeue` (`%i`), even when the ID column is hidden. sqwatch applies it locally before grouping arrays.
+Use `^12345$` for a single job, `^12345_7$` for task 7, or the prefix `^12345_` for all rows of that array.
+Slurm can report several tasks as one row, such as `12345_[8-5000%10]`. The prefix matches that row. Searching for `^12345_8$` only matches if Slurm lists task 8 separately.
 
 **States (all)** includes completed and failed jobs. Check one or more states to restrict the query, or clear the last check to restore `--states all`.
 
