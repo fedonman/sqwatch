@@ -41,11 +41,18 @@ jobs:
             exit 1
           fi
 
-      - name: Check CHANGELOG.md has entry for version
-        run: |
-          if ! grep -Fq "## [$VERSION]" CHANGELOG.md; then
-            echo "::error::CHANGELOG.md does not contain an entry for version $VERSION."
-            echo "::error::Add a '## [$VERSION] - YYYY-MM-DD' section before releasing."
+      - name: Validate release notes before publishing
+        run: &extract-release-notes |
+          awk -v version="[$VERSION]" '
+            /^## / {
+              if (found) exit
+              found = ($2 == version)
+              next
+            }
+            found
+          ' CHANGELOG.md > /tmp/release-notes.md
+          if ! grep -q '[^[:space:]]' /tmp/release-notes.md; then
+            echo "::error::Add a '## [$VERSION] - YYYY-MM-DD' section with non-empty notes to CHANGELOG.md."
             exit 1
           fi
 
@@ -128,12 +135,7 @@ jobs:
         run: sha256sum sqwatch-"$VERSION"-{aarch64,x86_64}-{apple-darwin,unknown-linux-musl}.tar.gz > SHA256SUMS
 
       - name: Extract changelog for this version
-        run: |
-          awk -v header="## [$VERSION]" '
-            index($0, header) == 1 {found=1; next}
-            /^## \[/ && found {exit}
-            found
-          ' CHANGELOG.md > /tmp/release-notes.md
+        run: *extract-release-notes
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
