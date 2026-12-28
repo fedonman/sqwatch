@@ -26,7 +26,7 @@ Use the [filter sidebar](#filter-sidebar) to narrow the queue by username, job n
 - **Column configuration.** Choose which `squeue` fields to show, reorder them, and set multi-level sort priorities. Column settings are saved too.
 - **Script inspector.** View the current script file with syntax highlighting through [`bat`](https://github.com/sharkdp/bat) when it is installed, or plain text with line numbers when it isn't. Scripts load on a background thread.
 - **Log viewer.** Tail stdout and stderr logs in real time. Changes to the files are picked up automatically with the `notify` crate.
-- **Custom output widgets.** Add your own file-watching panels for any job output files. JSON is pretty-printed for you.
+- **Custom output widgets.** Add your own file-watching panels for any job output files. JSON is pretty-printed for you. See the [five-panel limit](#widget-selector).
 - **Widget layout.** Toggle individual panels on and off (filters, script, stdout, stderr, custom widgets) and save the layout you prefer.
 - **Clipboard support.** Copy job IDs or a widget's contents to the system clipboard with OSC 52, which works over SSH and inside tmux without X11 or Wayland.
 - **Bulk actions.** Select jobs and press `Ctrl+X` to check the count and first few job IDs before cancelling. If a batch fails, sqwatch still sends the remaining batches to `scancel` and shows the errors. The confirmed count includes only jobs in successful batches.
@@ -256,6 +256,11 @@ Each shows `-` when the value is missing, unlimited or invalid.
 | `Esc` | Close |
 
 ### Widget Selector
+
+You can show up to five panels at once. **Script**, **stdout**, **stderr** and each custom widget count toward the limit. The filter sidebar doesn't count.
+
+If five panels are already visible, new custom widgets start hidden. Hidden widgets stay in the selector (`Ctrl+W`).
+Press `Enter` on a visible panel to hide it, then `Enter` on the hidden widget to show it. Press `Ctrl+S` to save the layout.
 
 | Key | Action |
 |-----|--------|
