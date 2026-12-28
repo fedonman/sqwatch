@@ -302,17 +302,34 @@ fn state_color(s: JobState) -> Color {
         JobState::Pending => Color::Rgb(255, 170, 50),
         JobState::Running | JobState::Completing => Color::Rgb(50, 210, 170),
         JobState::Completed => Color::Rgb(120, 140, 180),
-        JobState::Failed | JobState::Timeout | JobState::NodeFail | JobState::BootFail => {
-            Color::Rgb(230, 70, 70)
-        }
-        JobState::Cancelled => Color::Rgb(200, 180, 50),
-        _ => Color::Rgb(180, 180, 180),
+        JobState::Failed
+        | JobState::Timeout
+        | JobState::NodeFail
+        | JobState::BootFail
+        | JobState::OutOfMemory => Color::Rgb(230, 70, 70),
+        JobState::Cancelled | JobState::Preempted => Color::Rgb(200, 180, 50),
+        JobState::Suspended => Color::Rgb(180, 130, 255),
+        JobState::Unknown => Color::Rgb(180, 180, 180),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn job_colors_distinguish_suspended_and_unknown_states() {
+        use JobState::*;
+
+        assert_eq!(state_color(OutOfMemory), state_color(Failed));
+        assert_eq!(state_color(Preempted), state_color(Cancelled));
+        for state in JobState::all_known() {
+            assert_ne!(state_color(state), state_color(Unknown), "{state}");
+            if state != Suspended {
+                assert_ne!(state_color(state), state_color(Suspended), "{state}");
+            }
+        }
+    }
 
     #[test]
     fn refresh_tracks_marks_and_cursor_by_job_id() {
