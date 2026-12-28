@@ -3,7 +3,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     Frame,
     layout::Rect,
-    style::{Color, Style},
+    style::Style,
     widgets::{Block, BorderType, Borders, Paragraph, Wrap},
 };
 use serde_json::Value as JsonValue;
@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::core::live_file::{LiveFileMonitor, LogChunk, MonitorError};
-use crate::views::theme::{ACCENT_CUSTOM, DIM_BORDER};
+use crate::views::theme::THEME;
 use crate::views::wrap_index::WrapIndex;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
@@ -170,7 +170,11 @@ impl CustomOutputWidget {
     }
 
     pub fn render_inline(&mut self, frame: &mut Frame, area: Rect, focused: bool) {
-        let border_color = if focused { ACCENT_CUSTOM } else { DIM_BORDER };
+        let border_color = if focused {
+            THEME.accent_custom
+        } else {
+            THEME.dim_border
+        };
 
         let title = if self.job_id.is_some() && self.follow {
             format!(" {} [follow] ", self.title)
@@ -189,7 +193,7 @@ impl CustomOutputWidget {
 
         if self.job_id.is_none() {
             let placeholder = Paragraph::new("Select a job to view file contents")
-                .style(Style::default().fg(Color::DarkGray))
+                .style(Style::default().fg(THEME.dim_text))
                 .block(block);
             frame.render_widget(placeholder, area);
             return;
@@ -226,7 +230,7 @@ impl CustomOutputWidget {
         };
 
         frame.render_widget(
-            para.style(Style::default().fg(Color::Rgb(200, 200, 210)))
+            para.style(Style::default().fg(THEME.text))
                 .block(block)
                 .wrap(Wrap { trim: false }),
             area,

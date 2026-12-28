@@ -4,7 +4,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseEvent
 use ratatui::{
     Frame,
     layout::Rect,
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, Clear, Paragraph, Wrap},
 };
@@ -37,6 +37,7 @@ use crate::{
         job_table::JobTable,
         output_widget::{OutputWidget, StreamKind},
         script_widget::ScriptWidget,
+        theme::THEME,
         widget_selector::{VisibleWidgets, WidgetKind, WidgetSelector, WidgetSelectorAction},
     },
 };
@@ -610,11 +611,11 @@ impl Dashboard {
             .title(Line::from(" \u{25c6} Confirm Cancel \u{25c6} ").centered())
             .borders(Borders::ALL)
             .border_type(ratatui::widgets::BorderType::Rounded)
-            .border_style(Style::default().fg(Color::Rgb(230, 70, 70)))
-            .style(Style::default().bg(Color::Rgb(15, 15, 30)));
+            .border_style(Style::default().fg(THEME.error))
+            .style(Style::default().bg(THEME.popup_bg));
 
         let widget = Paragraph::new(msg)
-            .style(Style::default().fg(Color::Rgb(255, 170, 50)))
+            .style(Style::default().fg(THEME.pending))
             .block(blk)
             .wrap(Wrap { trim: true })
             .centered();
@@ -629,8 +630,8 @@ impl Dashboard {
             .title(Line::from(" \u{25c6} Keybindings \u{25c6} ").centered())
             .borders(Borders::ALL)
             .border_type(ratatui::widgets::BorderType::Rounded)
-            .border_style(Style::default().fg(Color::Rgb(200, 120, 255)))
-            .style(Style::default().bg(Color::Rgb(15, 15, 30)));
+            .border_style(Style::default().fg(THEME.accent))
+            .style(Style::default().bg(THEME.popup_bg));
 
         let widget = Paragraph::new(help_lines()).block(block);
         frame.render_widget(widget, area);
@@ -1225,17 +1226,14 @@ fn help_lines() -> Vec<Line<'static>> {
         Line::from(Span::styled(
             t,
             Style::default()
-                .fg(Color::Rgb(200, 170, 240))
+                .fg(THEME.heading)
                 .add_modifier(Modifier::BOLD),
         ))
     };
     let row = |k: &'static str, d: &'static str| {
         Line::from(vec![
-            Span::styled(
-                format!("  {:<18}", k),
-                Style::default().fg(Color::Rgb(120, 200, 255)),
-            ),
-            Span::styled(d, Style::default().fg(Color::Rgb(200, 200, 210))),
+            Span::styled(format!("  {:<18}", k), Style::default().fg(THEME.key)),
+            Span::styled(d, Style::default().fg(THEME.text)),
         ])
     };
 
@@ -1273,7 +1271,7 @@ fn help_lines() -> Vec<Line<'static>> {
         Line::raw(""),
         Line::from(Span::styled(
             "  Press any key to close",
-            Style::default().fg(Color::DarkGray),
+            Style::default().fg(THEME.dim_text),
         )),
     ]
 }

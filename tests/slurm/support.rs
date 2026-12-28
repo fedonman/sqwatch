@@ -4,6 +4,10 @@ use std::{env, fs, io, path::Path, process::Command, thread};
 /// PATH or read real settings. Use "ok", "fail-all", "fail-<program>" or
 /// "fail-first-<program>" to choose which commands return an error.
 pub fn with_slurm(scenario: &str, test: impl FnOnce()) {
+    with_slurm_env(scenario, &[], test)
+}
+
+pub fn with_slurm_env(scenario: &str, vars: &[(&str, &str)], test: impl FnOnce()) {
     let thread = thread::current();
     let name = thread.name().unwrap();
     let bin = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/slurm/bin");
@@ -23,6 +27,7 @@ pub fn with_slurm(scenario: &str, test: impl FnOnce()) {
     fs::create_dir(&home).unwrap();
     let result = Command::new(env::current_exe().unwrap())
         .args(["--exact", name])
+        .envs(vars.iter().copied())
         .env("PATH", path)
         .env("HOME", &home)
         .env("XDG_CONFIG_HOME", &home)

@@ -64,6 +64,10 @@ The table starts with **ID**, **Name**, **State**, **Time** and **User**. Press 
 Without a saved layout, sqwatch opens the script panel and adds stdout on terminals at least 120 columns wide.
 At 80 columns, the table gets 60 and the script gets 20. Resizing keeps your chosen columns and panels.
 
+The script panel uses `bat`'s default theme or the one you set with `BAT_THEME`.
+After resizing, switch jobs to fit the script grid to the new panel width.
+Set `NO_COLOR` to any nonempty value to turn off colors throughout sqwatch, including in scripts. Marked jobs appear in reverse video.
+
 `sqwatch --help` prints usage and `sqwatch --version` prints the version, both without starting the UI. Any other argument is rejected.
 
 ### Configuration
@@ -194,7 +198,7 @@ src/
     ├── output_widget.rs    # Live log viewer (stdout/stderr)
     ├── custom_widget.rs    # User-defined file-watching panels
     ├── widget_selector.rs  # Panel visibility toggle popup
-    └── theme.rs            # Centralized color constants
+    └── theme.rs            # Dashboard palette and NO_COLOR detection
 ```
 
 **Dashboard** is the central hub. It owns all view components, the query parameters, the tokio runtime for async SLURM commands, and the input event channel. The main loop is: receive input signal → dispatch to the appropriate handler → redraw.
