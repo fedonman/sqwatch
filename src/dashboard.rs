@@ -858,6 +858,13 @@ impl Dashboard {
                     self.table.mark_all();
                 }
             }
+            (KeyModifiers::NONE, KeyCode::Char('i')) => {
+                if let Some((ids, label)) = self.table.clipboard_ids() {
+                    self.copy_and_flash(&ids, label);
+                } else {
+                    self.flash("No job selected.".into(), 3);
+                }
+            }
             (KeyModifiers::CONTROL, KeyCode::Char('x')) => {
                 // Refreshes can change the table while the prompt is open.
                 self.pending_cancel = self.table.cancel_targets();
@@ -1309,6 +1316,7 @@ fn help_lines() -> Vec<Line<'static>> {
         row("g", "Group / expand job arrays"),
         row("Space", "Mark / unmark job"),
         row("Ctrl+A", "Select / deselect all"),
+        row("i", "Copy marked or focused job IDs"),
         row("Ctrl+X", "Cancel selected jobs"),
         row("Ctrl+C", "Column configuration"),
         Line::raw(""),
