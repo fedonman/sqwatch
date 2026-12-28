@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The filter guide lists the available fields and shows how to match a dotted username exactly. [PR #151](https://github.com/fedonman/sqwatch/pull/151)
+- The `fetch_jobs` API reference explains which filters callers must apply locally. [PR #153](https://github.com/fedonman/sqwatch/pull/153)
 
 ### Fixed
 
