@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Integration tests run sqwatch against fake SLURM commands and check the arguments and call counts without a cluster. [PR #69](https://github.com/fedonman/sqwatch/pull/69)
 
+### Fixed
+
+- Selecting all jobs with `Ctrl+A` no longer makes the dashboard pause on every refresh and redraw of a large queue. [PR #70](https://github.com/fedonman/sqwatch/pull/70)
+
 ## [0.3.0] - 2026-10-01
 
 ### Added
