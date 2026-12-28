@@ -507,6 +507,34 @@ fn enter_on_an_array_group_or_an_empty_table_does_not_request_details() {
 }
 
 #[test]
+fn dashboard_routes_arrow_keys_to_help_the_table_or_the_focused_panel() {
+    use KeyCode::*;
+
+    with_slurm("ok", || {
+        let mut dashboard = Dashboard::new().unwrap();
+        let help = press(&mut dashboard, Char('?').into());
+        assert!(help.contains("Keybindings"));
+        let closed = press(&mut dashboard, Down.into());
+        assert!(!closed.contains("Keybindings"));
+        assert_eq!(dashboard.table.tbl_state.selected(), Some(0));
+        press(&mut dashboard, Down.into());
+        assert_eq!(dashboard.table.tbl_state.selected(), Some(1));
+
+        press(&mut dashboard, Tab.into());
+        assert_eq!(dashboard.focus, FocusWidget::Script);
+        press(&mut dashboard, Up.into());
+        assert_eq!(dashboard.table.tbl_state.selected(), Some(1));
+        press(&mut dashboard, KeyEvent::new(Up, KeyModifiers::SHIFT));
+        assert_eq!(dashboard.table.tbl_state.selected(), Some(0));
+        press(&mut dashboard, KeyEvent::new(Down, KeyModifiers::SHIFT));
+        assert_eq!(dashboard.table.tbl_state.selected(), Some(1));
+        assert_eq!(dashboard.focus, FocusWidget::Script);
+        press(&mut dashboard, Esc.into());
+        assert_eq!(dashboard.focus, FocusWidget::Table);
+    });
+}
+
+#[test]
 fn split_keys_move_the_divider_and_save_it_with_the_layout() {
     with_slurm("ok", || {
         // A layout saved without a split still controls both panels at 80 columns.

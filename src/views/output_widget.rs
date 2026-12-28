@@ -311,6 +311,17 @@ mod tests {
     use ratatui::{Terminal, backend::TestBackend};
     use std::{fs, io::Write, thread, time::Instant};
 
+    #[test]
+    fn log_keys_pause_and_resume_following() {
+        let mut pane = OutputWidget::new_for(StreamKind::Stdout);
+        pane.max_scroll = 12;
+        pane.scroll_pos = 12;
+        crate::views::check_follow_keys(|key| {
+            pane.handle_key(key);
+            (pane.scroll_pos, pane.follow)
+        });
+    }
+
     fn wait_for_content(widget: &mut OutputWidget, want: &str) {
         let deadline = Instant::now() + Duration::from_secs(5);
         while widget.content != want && Instant::now() < deadline {

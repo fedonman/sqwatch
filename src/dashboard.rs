@@ -1447,23 +1447,34 @@ mod tests {
     #[test]
     fn every_key_in_the_help_overlay_is_in_the_readme() {
         let readme = include_str!("../README.md");
+        let mut checked = 0;
         for line in help_lines() {
             let [key, _] = line.spans.as_slice() else {
                 continue;
             };
-            for k in key.content.split(['/', ' ']).filter(|k| !k.is_empty()) {
-                // The overlay abbreviates to fit its key column.
-                let k = match k {
-                    "Dn" => "Down",
-                    "PgUp" => "PageUp",
-                    "PgDn" => "PageDown",
-                    k => k,
-                };
-                assert!(
-                    readme.contains(&format!("`{k}`")),
-                    "README.md does not mention `{k}` from the help overlay"
-                );
+            for group in key.content.split_whitespace() {
+                // In "Shift+Up/Down" both arrows need Shift. A spaced slash
+                // separates independent bindings such as "Tab / Shift+Tab".
+                let modifier = group.split_once('+').map(|(prefix, _)| prefix);
+                for k in group.split('/').filter(|k| !k.is_empty()) {
+                    let k = match k {
+                        "Dn" => "Down",
+                        "PgUp" => "PageUp",
+                        "PgDn" => "PageDown",
+                        k => k,
+                    };
+                    let binding = match modifier {
+                        Some(m) if !k.contains('+') => format!("{m}+{k}"),
+                        _ => k.to_owned(),
+                    };
+                    assert!(
+                        readme.contains(&format!("`{binding}`")),
+                        "README.md does not mention `{binding}` from the help overlay"
+                    );
+                    checked += 1;
+                }
             }
         }
+        assert!(checked > 0, "no keybindings found in the help overlay");
     }
 }

@@ -330,3 +330,14 @@ fn expand_embedded_strings(value: &mut JsonValue) {
         _ => {}
     }
 }
+
+#[test]
+fn custom_output_keys_pause_and_resume_following() {
+    let mut pane = CustomOutputWidget::new(0, "Metrics".into(), "metrics.csv".into());
+    pane.max_scroll = 12;
+    pane.scroll_pos = 12;
+    crate::views::check_follow_keys(|key| {
+        pane.handle_key(key);
+        (pane.scroll_pos, pane.follow)
+    });
+}
