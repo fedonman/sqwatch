@@ -8,7 +8,7 @@ use ratatui::{
     widgets::{Block, BorderType, Clear, Paragraph, Wrap},
 };
 
-use crate::views::theme::THEME;
+use crate::{core::job_detail::PendingInfo, views::theme::THEME};
 
 const FIRST: &[&str] = &[
     "JobId",
@@ -49,6 +49,16 @@ struct Field {
     height: usize,
 }
 
+impl Field {
+    fn new(key: &str, value: impl Into<String>) -> Self {
+        Self {
+            key: key.to_owned(),
+            value: value.into(),
+            height: 0,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct JobDetailPopup {
     pub job_id: String,
@@ -57,6 +67,8 @@ pub(crate) struct JobDetailPopup {
     page: usize,
     width: u16,
     key_width: u16,
+    estimate: Option<Field>,
+    priorities: Vec<Field>,
     rows: Vec<Field>,
 }
 
@@ -65,22 +77,75 @@ impl JobDetailPopup {
         Self {
             job_id,
             loading: true,
+            rows: vec![Field::new("scontrol", "Loading job details…")],
             ..Self::default()
         }
     }
 
     pub fn finish(&mut self, fields: Option<&HashMap<String, String>>) {
         self.loading = false;
-        if let Some(fields) = fields {
+        self.width = 0;
+        if let Some(fields) = fields.filter(|f| !f.is_empty()) {
             self.rows = ordered_keys(fields)
                 .into_iter()
-                .map(|key| Field {
-                    key: key.to_owned(),
-                    value: fields[key].clone(),
-                    height: 0,
-                })
+                .map(|key| Field::new(key, &fields[key]))
                 .collect();
+        } else {
+            self.rows = vec![Field::new(
+                "scontrol",
+                "Job details unavailable from scontrol.",
+            )];
         }
+    }
+
+    pub fn pending(&mut self, single_job: bool) {
+        if single_job {
+            self.estimate = Some(Field::new("Estimated start", "Loading…"));
+            self.priorities
+                .push(Field::new("Priority factors", "Loading…"));
+        } else {
+            self.estimate = Some(Field::new(
+                "Scheduling",
+                "Available for individual jobs and array tasks.",
+            ));
+        }
+    }
+
+    pub fn update_pending(&mut self, info: PendingInfo) {
+        const UNAVAILABLE: &str = "Not available on this cluster";
+        self.width = 0;
+        match info {
+            PendingInfo::Start(start) => {
+                let value = match start {
+                    Some(start) => start.time.unwrap_or_else(|| "No estimate yet".into()),
+                    None => UNAVAILABLE.into(),
+                };
+                self.estimate = Some(Field::new("Estimated start", value));
+            }
+            PendingInfo::Priorities(priorities) if priorities.is_empty() => {
+                self.priorities = vec![Field::new("Priority factors", UNAVAILABLE)];
+            }
+            PendingInfo::Priorities(priorities) => {
+                self.priorities.clear();
+                for priority in priorities {
+                    self.priorities.push(Field::new(
+                        "Priority factors",
+                        format!("{} ({})", priority.total, priority.partition),
+                    ));
+                    for (label, value) in priority.factors {
+                        self.priorities
+                            .push(Field::new(&format!("  {label}"), value));
+                    }
+                }
+            }
+        }
+    }
+
+    fn fields(&self) -> impl Iterator<Item = &Field> {
+        self.estimate
+            .iter()
+            .chain(&self.priorities)
+            .chain(&self.rows)
     }
 
     pub fn handle_key(&mut self, code: KeyCode) {
@@ -109,24 +174,19 @@ impl JobDetailPopup {
             return;
         }
 
-        if self.rows.is_empty() {
-            let message = if self.loading {
-                "Loading job details…"
-            } else {
-                "Job details unavailable from scontrol."
-            };
-            frame.render_widget(cell(message), inner);
-            return;
-        }
-
         if self.width != inner.width {
             self.width = inner.width;
             // scontrol field names are ASCII. Leave room for values even
             // when a field name is wider than half the popup.
-            let longest = self.rows.iter().map(|r| r.key.len()).max().unwrap_or(0);
+            let longest = self.fields().map(|r| r.key.len()).max().unwrap_or(0);
             self.key_width = longest.min(usize::from(inner.width / 2)) as u16;
             let value_width = inner.width - self.key_width - 1;
-            for row in &mut self.rows {
+            for row in self
+                .estimate
+                .iter_mut()
+                .chain(&mut self.priorities)
+                .chain(&mut self.rows)
+            {
                 row.height = cell(&row.key)
                     .line_count(self.key_width)
                     .max(cell(&row.value).line_count(value_width));
@@ -134,11 +194,11 @@ impl JobDetailPopup {
         }
 
         self.page = usize::from(inner.height);
-        let total: usize = self.rows.iter().map(|r| r.height).sum();
+        let total: usize = self.fields().map(|r| r.height).sum();
         self.offset = self.offset.min(total.saturating_sub(self.page));
         let mut skip = self.offset;
         let mut y = inner.y;
-        for row in &self.rows {
+        for row in self.fields() {
             if skip >= row.height {
                 skip -= row.height;
                 continue;

@@ -23,7 +23,7 @@ use crate::{
             save_filters, save_layout, save_settings,
         },
         input::{InputConfig, InputLoop, Signal},
-        job_detail::JobDetailResolver,
+        job_detail::{JobDetailResolver, PendingLookup},
         job_fetcher::JobFetcher,
     },
     views::{
@@ -84,6 +84,7 @@ pub struct Dashboard {
     pending_cancel: CancelTargets,
     show_help: bool,
     detail_popup: Option<JobDetailPopup>,
+    pending_lookup: Option<PendingLookup>,
     job_detail_resolver: JobDetailResolver,
     job_fetcher: JobFetcher,
     pending_filter_apply: bool,
@@ -224,6 +225,7 @@ impl Dashboard {
             pending_cancel: CancelTargets::default(),
             show_help: false,
             detail_popup: None,
+            pending_lookup: None,
             job_detail_resolver: JobDetailResolver::new(),
             job_fetcher: JobFetcher::new(),
             pending_filter_apply: false,
@@ -707,7 +709,10 @@ impl Dashboard {
         // ── Popup-level dispatch (highest priority) ──
         if let Some(popup) = &mut self.detail_popup {
             match key.code {
-                KeyCode::Esc | KeyCode::Enter => self.detail_popup = None,
+                KeyCode::Esc | KeyCode::Enter => {
+                    self.detail_popup = None;
+                    self.pending_lookup = None;
+                }
                 code => popup.handle_key(code),
             }
             return;
@@ -863,7 +868,12 @@ impl Dashboard {
             (KeyModifiers::NONE, KeyCode::Enter) => {
                 if let Some(job) = self.table.focused_job() {
                     self.job_detail_resolver.request(&job.job_id);
-                    self.detail_popup = Some(JobDetailPopup::new(job.job_id.clone()));
+                    let mut popup = JobDetailPopup::new(job.job_id.clone());
+                    if job.state == JobState::Pending {
+                        self.pending_lookup = PendingLookup::new(&self.rt, &job.job_id);
+                        popup.pending(self.pending_lookup.is_some());
+                    }
+                    self.detail_popup = Some(popup);
                 } else if self.table.jobs.is_empty() {
                     self.flash("No job selected.".into(), 3);
                 } else {
@@ -1057,6 +1067,11 @@ impl Dashboard {
         // Poll job detail resolver and push results to widgets
         self.job_detail_resolver.poll();
         self.push_resolved_details();
+        if let (Some(popup), Some(lookup)) = (&mut self.detail_popup, &mut self.pending_lookup) {
+            while let Some(info) = lookup.poll(&self.rt) {
+                popup.update_pending(info);
+            }
+        }
 
         // Poll all visible widgets for file/content updates
         if self.visible_widgets.script {

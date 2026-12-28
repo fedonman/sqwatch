@@ -108,7 +108,7 @@ Press `?` in the app for a short summary. `Esc` on the job table is the only way
 | Key | Action |
 |-----|--------|
 | `Up` / `Down` | Navigate job list |
-| `Enter` | Show the focused job's cached `scontrol show job` details |
+| `Enter` | Show job details and, for pending jobs, the start estimate and priority factors |
 | `g` | Group tasks by array or return to individual queue rows |
 | `Space` | Toggle selection on focused job |
 | `Ctrl+A` | Select / deselect all |
@@ -120,6 +120,11 @@ Press `?` in the app for a short summary. `Esc` on the job table is the only way
 Press `Enter` on a job to see its state, reason, dependency, time limit and other common fields first, followed by the remaining fields alphabetically.
 The popup shows a snapshot from the last successful `scontrol` lookup. Refreshing the queue does not refresh these details.
 On an array group, press `g` to expand it and choose a task first.
+
+For a pending job or individual array task, opening the popup also asks `squeue --start` for an estimate and `sprio` for the weighted priority factors in each partition.
+Reopen the popup to check again. Regular queue refreshes skip these lookups.
+**No estimate yet** means the scheduler hasn't supplied a start time.
+The priority breakdown needs `sprio` and SLURM's multifactor priority plugin. If either lookup is unavailable, you can still see the other results.
 
 Long values wrap. Scroll with `Up` / `Down` or `PageUp` / `PageDown`, jump with `Home` / `End`, and close with `Esc` or `Enter`.
 
@@ -212,18 +217,19 @@ src/
 ├── backend/
 │   ├── mod.rs             # Job and JobState data types
 │   ├── commands.rs        # Async wrappers around SLURM CLI tools
+│   ├── pending.rs         # Start estimates and weighted priority factors
 │   └── query.rs           # squeue invocation and output parsing
 ├── core/
 │   ├── mod.rs
 │   ├── input.rs           # Keyboard/mouse/timer event loop (crossbeam channels)
 │   ├── config.rs          # Filter, column, and layout persistence (JSON, XDG paths)
 │   ├── job_fetcher.rs     # Background thread for periodic squeue refreshes
-│   ├── job_detail.rs      # Background scontrol cache (LRU, max 64 entries)
+│   ├── job_detail.rs      # Background scontrol cache and pending job lookups
 │   └── live_file.rs       # File watcher for live log tailing (notify crate)
 └── views/
     ├── mod.rs
     ├── chrome.rs           # Titlebar, statusbar, and layout framing
-    ├── job_detail.rs       # Scrollable popup for cached scontrol fields
+    ├── job_detail.rs       # Scrollable job details and scheduling information
     ├── job_table.rs        # Job list table with selection and sorting
     ├── filter_tree.rs      # Persistent filter sidebar with regex text fields and checkbox lists
     ├── fields.rs           # Column and sort configuration dialog

@@ -1,4 +1,5 @@
 pub mod commands;
+pub(crate) mod pending;
 pub mod query;
 
 use std::fmt;
