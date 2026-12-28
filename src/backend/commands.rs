@@ -167,6 +167,7 @@ pub async fn list_qos() -> Result<Vec<String>> {
         "sacctmgr",
         vec![
             "-n".into(),
+            "-P".into(),
             "show".into(),
             "qos".into(),
             "format=name".into(),

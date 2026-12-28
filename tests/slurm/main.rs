@@ -32,7 +32,7 @@ fn dashboard_loads_jobs_and_sidebar_from_slurm() {
         let dashboard = Dashboard::new().unwrap();
         assert_eq!(dashboard.known_partitions, ["gpu", "cpu"]);
         assert_eq!(dashboard.known_nodes, ["node01", "node02"]);
-        assert_eq!(dashboard.known_qos, ["normal", "high"]);
+        assert_eq!(dashboard.known_qos, ["research_gpu", "research_cpu"]);
         assert!(dashboard.params.user.is_none());
         assert_eq!(dashboard.table.jobs.len(), 3);
         assert_eq!(dashboard.table.jobs[0].job_id, "1001");
@@ -42,8 +42,29 @@ fn dashboard_loads_jobs_and_sidebar_from_slurm() {
         assert_eq!(queue[0], ["--version"]);
         assert_eq!(queue[1], dashboard.params.build_args());
         assert!(!queue[1].iter().any(|arg| arg == "--user"));
-        assert_eq!(calls("sacctmgr"), [["-n", "show", "qos", "format=name"]]);
+        assert_eq!(
+            calls("sacctmgr"),
+            [["-n", "-P", "show", "qos", "format=name"]]
+        );
         assert_eq!(calls("sinfo").len(), 2);
+    });
+}
+
+#[test]
+fn long_qos_names_with_a_shared_prefix_reach_squeue_intact() {
+    with_slurm("ok", || {
+        let rt = Builder::new_current_thread().build().unwrap();
+        let params = QueryParams {
+            qos: rt.block_on(list_qos()).unwrap(),
+            ..QueryParams::default()
+        };
+        rt.block_on(fetch_jobs(&params)).unwrap();
+        let query = &calls("squeue")[0];
+        assert!(
+            query
+                .windows(2)
+                .any(|args| args == ["--qos", "research_gpu,research_cpu"])
+        );
     });
 }
 

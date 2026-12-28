@@ -1,3 +1,6 @@
 #!/bin/sh
 . "${0%/*}/common.sh"
-printf '  normal\n  high\n'
+case " $* " in
+    *" -P "*|*" --parsable2 "*) printf '%s\n' research_gpu research_cpu ;;
+    *) printf '%s\n' research_+ research_+ ;;
+esac
