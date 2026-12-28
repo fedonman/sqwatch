@@ -1,0 +1,93 @@
+name: Check binary archives
+
+on: pull_request
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  VERSION: "0.3.0"
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    if: github.head_ref == 'release-binaries'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+          - os: macos-15
+            target: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install musl tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Build and package sqwatch
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          cargo build --release --locked --target "$TARGET" --bin sqwatch
+          dir="target/$TARGET/release"
+          test "$("$dir/sqwatch" --version)" = "sqwatch $VERSION"
+          tar -czf "sqwatch-$VERSION-$TARGET.tar.gz" LICENSE -C "$dir" sqwatch
+
+      - name: Run sqwatch from the archive and check linkage
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -eu
+          install="$RUNNER_TEMP/verify"
+          mkdir "$install"
+          tar -xzf "sqwatch-$VERSION-$TARGET.tar.gz" -C "$install"
+          cmp LICENSE "$install/LICENSE"
+          test -x "$install/sqwatch"
+          file "$install/sqwatch"
+          test "$("$install/sqwatch" --version)" = "sqwatch $VERSION"
+          "$install/sqwatch" --help
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            file "$install/sqwatch" | grep -E 'static(-pie|ally) linked'
+            readelf -d "$install/sqwatch" > "$install/elf"
+            if grep NEEDED "$install/elf"; then exit 1; fi
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          retention-days: 1
+          name: sqwatch-${{ matrix.target }}
+          path: sqwatch-${{ env.VERSION }}-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+
+  verification:
+    name: Verify all four checksums
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: sqwatch-*
+          path: dist
+          merge-multiple: true
+
+      - name: Generate checksums for all four archives
+        working-directory: dist
+        run: sha256sum sqwatch-"$VERSION"-{aarch64,x86_64}-{apple-darwin,unknown-linux-musl}.tar.gz > SHA256SUMS
+
+      - name: Check archive count and digests
+        working-directory: dist
+        run: |
+          test "$(wc -l < SHA256SUMS)" -eq 4
+          test "$(ls -1 ./*.tar.gz | wc -l)" -eq 4
+          sha256sum -c SHA256SUMS
