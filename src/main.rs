@@ -6,7 +6,7 @@ use crossterm::{
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
 use ratatui::{Terminal, backend::CrosstermBackend};
-use std::io;
+use std::{ffi::OsStr, io};
 
 use sqwatch::dashboard::Dashboard;
 
@@ -43,22 +43,29 @@ impl Drop for TerminalGuard {
     }
 }
 
+fn reject_argument(arg: &OsStr) -> ! {
+    eprint!(
+        "sqwatch: unrecognized argument '{}'\n\n{}",
+        arg.to_string_lossy(),
+        USAGE
+    );
+    std::process::exit(2);
+}
+
 fn main() -> Result<()> {
     // Answer or reject any argument before the terminal is touched, so
     // `--help` and `--version` print a string instead of opening the UI.
-    if let Some(arg) = std::env::args_os().nth(1) {
-        match arg.to_str() {
-            Some("-h" | "--help") => print!("{}", USAGE),
-            Some("-V" | "--version") => println!("sqwatch {}", env!("CARGO_PKG_VERSION")),
-            _ => {
-                eprint!(
-                    "sqwatch: unrecognized argument '{}'\n\n{}",
-                    arg.to_string_lossy(),
-                    USAGE
-                );
-                std::process::exit(2);
-            }
+    let mut args = std::env::args_os().skip(1);
+    if let Some(arg) = args.next() {
+        let output = match arg.to_str() {
+            Some("-h" | "--help") => USAGE,
+            Some("-V" | "--version") => concat!("sqwatch ", env!("CARGO_PKG_VERSION"), "\n"),
+            _ => reject_argument(&arg),
+        };
+        if let Some(extra) = args.next() {
+            reject_argument(&extra);
         }
+        print!("{output}");
         return Ok(());
     }
 
