@@ -24,7 +24,7 @@ Use the [filter sidebar](#filter-sidebar) to narrow the queue by username, job n
 - **Live queue view.** An auto-refreshing job table with color-coded states (pending, running, failed, completed, suspended, out of memory, and so on). Your selection and cursor position survive each refresh, and jobs are fetched on a background thread so the UI never stalls.
 - **Filtering.** A persistent sidebar filters by user (exact or regex), job name or ID (regex), account (exact), state, partition, QoS, or node. Partitions, QoS values, and nodes are read from the cluster automatically. Filter settings are saved to disk and restored the next time you launch.
 - **Column configuration.** Choose which `squeue` fields to show, reorder them, and set multi-level sort priorities. Column settings are saved too.
-- **Script inspector.** View the submission script for any job, with syntax highlighting through [`bat`](https://github.com/sharkdp/bat) when it is installed, or plain text with line numbers when it isn't. Scripts load on a background thread.
+- **Script inspector.** View the current script file with syntax highlighting through [`bat`](https://github.com/sharkdp/bat) when it is installed, or plain text with line numbers when it isn't. Scripts load on a background thread.
 - **Log viewer.** Tail stdout and stderr logs in real time. Changes to the files are picked up automatically with the `notify` crate.
 - **Custom output widgets.** Add your own file-watching panels for any job output files. JSON is pretty-printed for you.
 - **Widget layout.** Toggle individual panels on and off (filters, script, stdout, stderr, custom widgets) and save the layout you prefer.
@@ -97,6 +97,12 @@ Press `Enter` on **Username**, then `Ctrl+U` to clear it and `Ctrl+S` to save.
 The table starts with **ID**, **Name**, **State**, **Time** and **User**. Press `Ctrl+C` to add columns such as **Node** or **WorkDir**.
 Without a saved layout, sqwatch opens the script panel and adds stdout on terminals at least 120 columns wide.
 At 80 columns, the table gets 60 and the script gets 20. Resizing keeps your chosen columns and panels.
+
+When the script panel loads a job, it reads the file at the `Command` path reported by `scontrol show job`.
+sqwatch doesn't fetch the copy submitted to Slurm, so you may see edits made after submission.
+Switch to another job and back to reload the file.
+If the file is missing or unreadable on the host running sqwatch, the panel shows a read error.
+Jobs submitted with `sbatch --wrap` may have no script path to read.
 
 The script panel uses `bat`'s default theme or the one you set with `BAT_THEME`.
 After resizing, switch jobs to fit the script grid to the new panel width.
