@@ -29,7 +29,6 @@ const duration = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2,
         </button>
       </div>
     </div>
-    <figcaption>Recorded in sqwatch with simulated Slurm data</figcaption>
   </figure>
   <dialog aria-label={title} closedby="any"></dialog>
 </sqwatch-demo>
@@ -126,12 +125,6 @@ const duration = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2,
     font: 0.82rem var(--sl-font-mono);
     color: #c9c4df;
     margin-right: auto;
-  }
-  figcaption {
-    margin-top: 0.8rem;
-    color: var(--sl-color-gray-3);
-    font-size: 0.8rem;
-    text-align: center;
   }
   dialog {
     width: min(1080px, 96vw, (96dvh - 3.5rem) * 1.2);
