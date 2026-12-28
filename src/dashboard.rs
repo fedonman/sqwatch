@@ -27,7 +27,10 @@ use crate::{
         job_fetcher::JobFetcher,
     },
     views::{
-        chrome::{build_frame, popup_rect, render_statusbar, render_titlebar},
+        chrome::{
+            MIN_TABLE_WIDTH, build_frame, popup_rect, render_statusbar, render_titlebar,
+            table_width,
+        },
         custom_widget::CustomOutputWidget,
         fields::{FieldAction, FieldSelector, JobField, OrderedField, SortDirection},
         filter_tree::{FilterTree, FilterTreeAction},
@@ -62,6 +65,8 @@ pub struct Dashboard {
     pub filter_tree: FilterTree,
     pub widget_sel: WidgetSelector,
     pub visible_widgets: VisibleWidgets,
+    use_default_panels: bool,
+    split_width: u16,
     pub custom_widgets: Vec<CustomOutputWidget>,
     pub focus: FocusWidget,
     pub notice: String,
@@ -159,13 +164,15 @@ impl Dashboard {
             }
         };
 
-        let visible_widgets = match load_layout() {
-            Ok(saved) => saved.unwrap_or_default(),
+        let saved_layout = match load_layout() {
+            Ok(saved) => saved,
             Err(e) => {
                 config_errors.push(e);
-                VisibleWidgets::default()
+                None
             }
         };
+        let use_default_panels = saved_layout.is_none();
+        let visible_widgets = saved_layout.unwrap_or_default();
         let custom_widgets = visible_widgets
             .custom
             .iter()
@@ -187,6 +194,8 @@ impl Dashboard {
             filter_tree: FilterTree::new(),
             widget_sel: WidgetSelector::new(),
             visible_widgets,
+            use_default_panels,
+            split_width: 0,
             custom_widgets,
             focus: FocusWidget::Table,
             notice: String::new(),
@@ -388,9 +397,18 @@ impl Dashboard {
     // ── Drawing ──────────────────────────────────────────────
 
     pub fn draw(&mut self, frame: &mut Frame) {
+        // Only the first frame supplies defaults. Resizing must not toggle panels.
+        if self.use_default_panels {
+            self.visible_widgets.stdout = frame.area().width >= 2 * MIN_TABLE_WIDTH;
+            self.use_default_panels = false;
+        }
         self.filter_tree.open = self.visible_widgets.filters;
 
         let layout = build_frame(frame, &self.visible_widgets);
+        self.split_width = layout
+            .right_widgets
+            .first()
+            .map_or(0, |(_, right)| layout.table.width + right.width);
 
         self.draw_titlebar(frame, layout.titlebar);
         self.draw_statusbar(frame, layout.statusbar);
@@ -779,6 +797,10 @@ impl Dashboard {
                 self.widget_sel.visible = true;
                 return;
             }
+            (_, KeyCode::Char(ch @ ('[' | ']'))) => {
+                self.adjust_split(if ch == '[' { -5 } else { 5 });
+                return;
+            }
             (_, KeyCode::Char('+')) | (_, KeyCode::Char('=')) => {
                 self.adjust_refresh(1);
                 return;
@@ -1036,6 +1058,20 @@ impl Dashboard {
         }
     }
 
+    fn adjust_split(&mut self, step: i16) {
+        let width = self.split_width;
+        if width == 0 {
+            return;
+        }
+        // Start at the visible divider, even when a minimum moved it.
+        let current = table_width(width, self.visible_widgets.table_percent);
+        let percent = (u32::from(current) * 100 + u32::from(width / 2)) / u32::from(width);
+        let next = (percent as u16).saturating_add_signed(step).clamp(10, 90);
+        if table_width(width, Some(next)) != current {
+            self.visible_widgets.table_percent = Some(next);
+        }
+    }
+
     /// Adjust the auto-refresh interval (clamped to 1–60s) and persist it.
     fn adjust_refresh(&mut self, delta: i64) {
         let new = (self.refresh_secs as i64 + delta).clamp(1, 60) as u64;
@@ -1208,6 +1244,7 @@ fn help_lines() -> Vec<Line<'static>> {
         header("  Global"),
         row("Tab / Shift+Tab", "Cycle focus between panels"),
         row("Ctrl+W", "Widget layout"),
+        row("[ / ]", "Narrow / widen job table"),
         row("+ / -", "Refresh interval"),
         row("?", "Toggle this help"),
         row("Esc", "Back to table, or quit"),

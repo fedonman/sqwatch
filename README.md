@@ -60,6 +60,10 @@ sqwatch
 
 The UI starts immediately. It detects your username from `$USER` and displays all jobs by default (with `--all --states=all` passed to `squeue`).
 
+The table starts with **ID**, **Name**, **State**, **Time** and **User**. Press `Ctrl+C` to add columns such as **Node** or **WorkDir**.
+Without a saved layout, sqwatch opens the script panel and adds stdout on terminals at least 120 columns wide.
+At 80 columns, the table gets 60 and the script gets 20. Resizing keeps your chosen columns and panels.
+
 `sqwatch --help` prints usage and `sqwatch --version` prints the version, both without starting the UI. Any other argument is rejected.
 
 ### Configuration
@@ -70,7 +74,7 @@ Settings are stored in `~/.config/sqwatch/` (or `$XDG_CONFIG_HOME/sqwatch/`):
 |------|----------|
 | `filters.json` | The saved filter set (user, states, partitions, QoS, nodes, name pattern) |
 | `columns.json` | Visible columns and sort order |
-| `layout.json` | Widget visibility and custom widget definitions |
+| `layout.json` | Widget visibility, custom widget definitions and the table's share of the width (`table_percent`) |
 | `settings.json` | Auto-refresh interval in seconds (`refresh_secs`) |
 
 Press `Ctrl+S` inside the filter sidebar, column dialog, or widget selector to persist the current configuration. The refresh interval is saved as soon as you change it.
@@ -86,6 +90,7 @@ Press `?` in the app for a short summary. `Esc` on the job table is the only way
 | `Tab` | Cycle focus to next visible widget |
 | `Shift+Tab` | Cycle focus to previous visible widget |
 | `Ctrl+W` | Open widget selector unless editing a filter |
+| `[` / `]` | Narrow or widen the job table by five percentage points. Press `Ctrl+W`, then `Ctrl+S` to save the split. |
 | `+` / `-` | Lengthen or shorten the auto-refresh interval by one second (1 to 60 s) |
 | `?` | Show the keybinding help; any key closes it |
 | `Esc` | Return focus to table, or quit if already on table |

@@ -54,6 +54,7 @@ pub struct CustomWidgetDef {
 
 #[derive(Debug, Clone)]
 pub struct VisibleWidgets {
+    pub table_percent: Option<u16>,
     pub filters: bool,
     pub script: bool,
     pub stdout: bool,
@@ -64,6 +65,7 @@ pub struct VisibleWidgets {
 impl Default for VisibleWidgets {
     fn default() -> Self {
         Self {
+            table_percent: None,
             filters: false,
             script: true,
             stdout: true,
