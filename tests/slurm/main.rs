@@ -33,7 +33,10 @@ fn dashboard_loads_jobs_and_sidebar_from_slurm() {
         let dashboard = Dashboard::new().unwrap();
         assert_eq!(dashboard.known_partitions, ["gpu", "cpu"]);
         assert_eq!(dashboard.known_nodes, ["node01", "node02"]);
-        assert_eq!(dashboard.known_qos, ["research_gpu", "research_cpu"]);
+        assert_eq!(
+            dashboard.known_qos,
+            ["normal", "high", "research_gpu", "research_cpu"]
+        );
         assert!(dashboard.params.user.is_none());
         assert_eq!(dashboard.table.jobs.len(), 3);
         assert_eq!(dashboard.table.jobs[0].job_id, "1001");
@@ -64,7 +67,73 @@ fn long_qos_names_with_a_shared_prefix_reach_squeue_intact() {
         assert!(
             query
                 .windows(2)
-                .any(|args| args == ["--qos", "research_gpu,research_cpu"])
+                .any(|args| args == ["--qos", "normal,high,research_gpu,research_cpu"])
+        );
+    });
+}
+
+#[test]
+fn fetch_jobs_intersects_checkbox_filters_and_user_before_formatting() {
+    with_slurm("ok", || {
+        let rt = Builder::new_current_thread().build().unwrap();
+        let ids = |params: &QueryParams| {
+            rt.block_on(fetch_jobs(params))
+                .unwrap()
+                .into_iter()
+                .map(|job| job.job_id)
+                .collect::<Vec<_>>()
+        };
+        let mut params = QueryParams {
+            fmt: "%i".into(),
+            statuses: vec![JobState::Pending],
+            partitions: vec!["cpu".into()],
+            qos: vec!["normal".into()],
+            ..QueryParams::default()
+        };
+        assert_eq!(ids(&params), ["1002"]);
+
+        params.statuses.clear(); // --states all includes completed jobs
+        params.partitions = vec!["gpu".into()];
+        params.qos = vec!["high".into()];
+        assert_eq!(ids(&params), ["1003"]);
+
+        params.statuses = vec![JobState::Pending, JobState::Completed];
+        params.partitions.push("cpu".into());
+        params.qos.push("normal".into());
+        assert_eq!(ids(&params), ["1002", "1003"]);
+        params.user = Some("bob".into());
+        assert_eq!(ids(&params), ["1002"]);
+        params.partitions = vec!["gpu".into(), "cpu-long".into()];
+        assert!(ids(&params).is_empty());
+    });
+}
+
+#[test]
+fn toggling_pending_refreshes_the_dashboard_rows() {
+    use KeyCode::*;
+
+    with_slurm("ok", || {
+        let mut dashboard = Dashboard::new().unwrap();
+        dashboard.visible_widgets.filters = true;
+        dashboard.focus = FocusWidget::Sidebar;
+        dashboard.refresh_secs = 60;
+        assert_eq!(dashboard.table.jobs.len(), 3);
+        for key in [Down, Down, Down, Down, Char(' ')] {
+            press(&mut dashboard, key.into());
+        }
+        assert_eq!(dashboard.params.statuses, [JobState::Pending]);
+        let start = std::time::Instant::now();
+        while dashboard.table.jobs.len() == 3 {
+            assert!(start.elapsed().as_secs() < 5, "filter was not applied");
+            send(&mut dashboard, Signal::Timer);
+        }
+        assert_eq!(dashboard.table.jobs.len(), 1);
+        assert_eq!(dashboard.table.jobs[0].job_id, "1002");
+        let screen = send(&mut dashboard, Signal::Timer);
+        assert!(screen.contains("1002"), "{screen}");
+        assert!(
+            !screen.contains("1001") && !screen.contains("1003"),
+            "{screen}"
         );
     });
 }
