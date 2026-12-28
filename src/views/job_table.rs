@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use ratatui::{
     Frame,
-    layout::{Constraint, Rect},
+    layout::Rect,
     style::{Color, Modifier, Style},
     widgets::{Block, BorderType, Borders, Cell, Paragraph, Row, Table, TableState},
 };
@@ -247,17 +247,7 @@ impl JobTable {
             Row::new(cells).style(row_style).height(1)
         });
 
-        let widths: Vec<Constraint> = visible
-            .iter()
-            .map(|f| match f {
-                JobField::Name => Constraint::Min(15),
-                JobField::WorkDir => Constraint::Min(20),
-                JobField::SubmitTime | JobField::StartTime | JobField::EndTime => {
-                    Constraint::Length(19)
-                }
-                other => other.width_hint(),
-            })
-            .collect();
+        let widths = visible.iter().map(JobField::width_hint);
 
         let caption = format!("{} Jobs", self.jobs.len());
         let table = Table::new(data_rows, widths)

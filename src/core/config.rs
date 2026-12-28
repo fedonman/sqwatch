@@ -245,6 +245,8 @@ pub fn save_columns(active: &[JobField], sort_list: &[OrderedField]) -> Result<(
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct SavedLayout {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table_percent: Option<u16>,
     #[serde(default)]
     pub filters: bool,
     #[serde(default)]
@@ -264,6 +266,7 @@ fn layout_path() -> PathBuf {
 pub fn load_layout() -> Result<Option<VisibleWidgets>, String> {
     Ok(
         load_json::<SavedLayout>(&layout_path())?.map(|saved| VisibleWidgets {
+            table_percent: saved.table_percent,
             filters: saved.filters,
             script: saved.script,
             stdout: saved.stdout,
@@ -275,6 +278,7 @@ pub fn load_layout() -> Result<Option<VisibleWidgets>, String> {
 
 pub fn save_layout(widgets: &VisibleWidgets) -> Result<(), String> {
     let saved = SavedLayout {
+        table_percent: widgets.table_percent,
         filters: widgets.filters,
         script: widgets.script,
         stdout: widgets.stdout,

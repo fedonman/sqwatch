@@ -97,28 +97,20 @@ impl JobField {
     }
 
     pub fn width_hint(&self) -> Constraint {
-        match self {
-            JobField::Id => Constraint::Percentage(6),
-            JobField::Name => Constraint::Percentage(8),
-            JobField::User => Constraint::Percentage(8),
-            JobField::State => Constraint::Percentage(7),
-            JobField::Partition => Constraint::Percentage(7),
-            JobField::QoS => Constraint::Percentage(6),
-            JobField::Nodes => Constraint::Percentage(4),
-            JobField::Node => Constraint::Percentage(10),
-            JobField::CPUs => Constraint::Percentage(4),
-            JobField::Gres => Constraint::Min(16),
-            JobField::Time => Constraint::Percentage(7),
-            JobField::TimeLimit | JobField::TimeLeft => Constraint::Min(12),
-            JobField::Memory => Constraint::Percentage(6),
-            JobField::Account => Constraint::Percentage(7),
-            JobField::Priority => Constraint::Percentage(6),
-            JobField::WorkDir => Constraint::Percentage(18),
-            JobField::SubmitTime => Constraint::Percentage(10),
-            JobField::StartTime => Constraint::Percentage(10),
-            JobField::EndTime => Constraint::Percentage(10),
-            JobField::PendReason => Constraint::Percentage(15),
-        }
+        // Share the space left after borders, selection marker and column gaps.
+        // A wide field such as WorkDir must not crowd out the other columns.
+        Constraint::Fill(match self {
+            JobField::Id | JobField::Name | JobField::Partition | JobField::Priority => 10,
+            JobField::User | JobField::QoS | JobField::Memory => 6,
+            JobField::State => 13,
+            JobField::Nodes => 5,
+            JobField::Node | JobField::Time | JobField::TimeLimit | JobField::TimeLeft => 12,
+            JobField::CPUs => 4,
+            JobField::Gres | JobField::PendReason => 16,
+            JobField::Account => 8,
+            JobField::WorkDir => 20,
+            JobField::SubmitTime | JobField::StartTime | JobField::EndTime => 19,
+        })
     }
 
     pub fn enumerate() -> Vec<JobField> {
@@ -154,11 +146,6 @@ impl JobField {
             JobField::State,
             JobField::Time,
             JobField::User,
-            JobField::Node,
-            JobField::Partition,
-            JobField::CPUs,
-            JobField::Memory,
-            JobField::WorkDir,
         ]
     }
 }

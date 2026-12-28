@@ -11,6 +11,17 @@ use crate::views::filter_tree::SIDEBAR_WIDTH;
 use crate::views::theme::{ACCENT, BAR_BG, FLASH_COLOR};
 use crate::views::widget_selector::{VisibleWidgets, WidgetKind};
 
+// 51 cells for the default fields, four gaps, two borders and the selection marker.
+pub(crate) const MIN_TABLE_WIDTH: u16 = 60;
+
+pub(crate) fn table_width(available: u16, percent: Option<u16>) -> u16 {
+    // Let panels shrink first, keeping a strip for them even on tiny screens.
+    let panel_min = (available / 3).min(12);
+    let percent = percent.unwrap_or(50).clamp(10, 90);
+    let requested = (u32::from(available) * u32::from(percent) / 100) as u16;
+    requested.max(MIN_TABLE_WIDTH).min(available - panel_min)
+}
+
 pub struct FrameLayout {
     pub titlebar: Rect,
     pub sidebar: Option<Rect>,
@@ -65,13 +76,9 @@ pub fn build_frame(frame: &mut Frame, widgets: &VisibleWidgets) -> FrameLayout {
     let right_count = total.min(3);
     let overflow_count = total - right_count;
 
-    // Grid has `right_count` rows across both columns.
-    // Split remaining 50/50 into left column (table + overflow) and right column.
-    let cols = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
-        .split(remaining);
-    let (left_col, right_col) = (cols[0], cols[1]);
+    let width = table_width(remaining.width, widgets.table_percent);
+    let [left_col, right_col] =
+        Layout::horizontal([Constraint::Length(width), Constraint::Fill(1)]).areas(remaining);
 
     // Split right column equally among its widgets
     let right_constraints: Vec<Constraint> = (0..right_count)

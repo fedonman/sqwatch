@@ -13,11 +13,11 @@ use sqwatch::{
         query::{QueryParams, fetch_jobs},
     },
     core::{
-        config::{load_filters, save_filters, save_layout},
+        config::{load_filters, save_columns, save_filters, save_layout},
         input::Signal,
     },
     dashboard::{Dashboard, FocusWidget},
-    views::widget_selector::VisibleWidgets,
+    views::{fields::JobField, widget_selector::VisibleWidgets},
 };
 use support::{calls, with_slurm};
 use tokio::runtime::Builder;
@@ -38,6 +38,47 @@ fn dashboard_loads_jobs_and_sidebar_from_slurm() {
         assert_eq!(queue[1], dashboard.params.build_args());
         assert_eq!(calls("sacctmgr"), [["-n", "show", "qos", "format=name"]]);
         assert_eq!(calls("sinfo").len(), 2);
+    });
+}
+
+#[test]
+fn default_table_fits_a_normal_terminal_and_a_wide_one() {
+    with_slurm("ok", || {
+        for (width, new_width) in [(80, 200), (200, 80)] {
+            let mut dashboard = Dashboard::new().unwrap();
+            dashboard.table.set_jobs(vec![Job {
+                job_id: "1234567890".into(),
+                name: "train".into(),
+                state: JobState::OutOfMemory,
+                time: "123-12:34:56".into(),
+                user: "alice".into(),
+                ..Job::default()
+            }]);
+            let mut terminal = Terminal::new(TestBackend::new(width, 24)).unwrap();
+            terminal.draw(|frame| dashboard.draw(frame)).unwrap();
+            let buffer = terminal.backend().buffer();
+            let row = |y: u16| {
+                (0..width)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect::<String>()
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+            assert!(row(4).contains("ID ▲ Name State Time User"), "{}", row(4));
+            assert!(
+                row(5).contains("1234567890 train OUT_OF_MEMORY 123-12:34:56 alice"),
+                "{}",
+                row(5)
+            );
+            assert!(dashboard.visible_widgets.script);
+            assert_eq!(dashboard.visible_widgets.stdout, width == 200);
+
+            let mut resized = Terminal::new(TestBackend::new(new_width, 24)).unwrap();
+            resized.draw(|frame| dashboard.draw(frame)).unwrap();
+            assert_eq!(dashboard.visible_widgets.stdout, width == 200);
+            assert_eq!(dashboard.visible_fields, JobField::defaults());
+        }
     });
 }
 
@@ -126,6 +167,42 @@ fn send(dashboard: &mut Dashboard, signal: Signal) -> String {
         .iter()
         .map(|cell| cell.symbol())
         .collect()
+}
+
+#[test]
+fn split_keys_move_the_divider_and_save_it_with_the_layout() {
+    with_slurm("ok", || {
+        // A layout saved without a split still controls both panels at 80 columns.
+        save_layout(&VisibleWidgets::default()).unwrap();
+        let fields = [
+            JobField::Id,
+            JobField::WorkDir,
+            JobField::Gres,
+            JobField::TimeLeft,
+        ];
+        save_columns(&fields, &[]).unwrap();
+        let mut dashboard = Dashboard::new().unwrap();
+        let width =
+            |screen: String| screen.chars().skip(3 * 80).position(|c| c == '╗').unwrap() + 1;
+        let resize = |ch| KeyEvent::from(KeyCode::Char(ch));
+        assert_eq!(width(press(&mut dashboard, resize('['))), 60);
+        assert_eq!(dashboard.visible_widgets.table_percent, None);
+        assert!(dashboard.visible_widgets.stdout);
+        assert_eq!(width(press(&mut dashboard, resize(']'))), 64);
+        assert_eq!(width(press(&mut dashboard, resize('['))), 60);
+        assert_eq!(width(press(&mut dashboard, resize(']'))), 64);
+        for ch in ['w', 's'] {
+            press(
+                &mut dashboard,
+                KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL),
+            );
+        }
+
+        let mut restored = Dashboard::new().unwrap();
+        assert_eq!(width(send(&mut restored, Signal::Timer)), 64);
+        assert!(restored.visible_widgets.stdout);
+        assert_eq!(restored.visible_fields, fields);
+    });
 }
 
 #[test]
