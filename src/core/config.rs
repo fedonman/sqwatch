@@ -8,7 +8,7 @@ use std::{
 
 use crate::backend::{
     JobState,
-    query::{QueryParams, UserFilter},
+    query::{QueryParams, UserFilter, parse_account},
 };
 use crate::views::fields::{JobField, OrderedField, SortDirection};
 use crate::views::widget_selector::{CustomWidgetDef, VisibleWidgets};
@@ -17,6 +17,8 @@ use crate::views::widget_selector::{CustomWidgetDef, VisibleWidgets};
 pub struct SavedFilters {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub user: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub statuses: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -33,6 +35,7 @@ impl SavedFilters {
     pub fn from_params(params: &QueryParams) -> Self {
         Self {
             user: params.user.clone(),
+            account: params.account.clone(),
             statuses: params.statuses.iter().map(|s| s.to_string()).collect(),
             partitions: params.partitions.clone(),
             qos: params.qos.clone(),
@@ -53,6 +56,13 @@ impl SavedFilters {
             params.user = None;
             warnings.push("Invalid saved user regex (all users)".into());
         }
+        params.account = match parse_account(self.account.as_deref().unwrap_or_default()) {
+            Ok(account) => account.map(str::to_owned),
+            Err(_) => {
+                warnings.push("Invalid saved account (all accounts)".into());
+                None
+            }
+        };
         params.name_pattern = self.name_pattern.clone();
         if let Some(pattern) = &params.name_pattern
             && regex::Regex::new(pattern).is_err()

@@ -889,8 +889,8 @@ impl Dashboard {
                 // A pending refresh must leave the save result on screen.
                 self.pending_filter_apply = false;
                 if self.filter_tree.is_editing() {
-                    if !self.filter_tree.commit_edit(&mut self.params) {
-                        self.flash("Invalid regex. Filters not saved.".into(), 3);
+                    if let Err(message) = self.filter_tree.commit_edit(&mut self.params) {
+                        self.flash(format!("{message}. Filters not saved."), 3);
                         return;
                     }
                     self.submit_reload();
@@ -1122,6 +1122,9 @@ impl Dashboard {
             UserFilter::All => {}
             UserFilter::Exact(name) => parts.push(format!("user={name}")),
             UserFilter::Regex(pattern) => parts.push(format!("user_regex={pattern}")),
+        }
+        if let Some(account) = &self.params.account {
+            parts.push(format!("account={account}"));
         }
         if !self.params.statuses.is_empty() {
             let s = self

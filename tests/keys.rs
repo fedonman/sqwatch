@@ -19,6 +19,7 @@ fn filter_checkboxes_apply_immediately_and_ctrl_r_clears_all_sections() {
     let mut params = QueryParams {
         user: Some("alice".into()),
         name_pattern: Some("^train".into()),
+        account: Some("project".into()),
         ..QueryParams::default()
     };
     let mut tree = FilterTree::new();
@@ -34,7 +35,9 @@ fn filter_checkboxes_apply_immediately_and_ctrl_r_clears_all_sections() {
         )
     };
 
-    assert_eq!(press(Down.into(), &mut params), Noop);
+    for _ in 0..2 {
+        assert_eq!(press(Down.into(), &mut params), Noop);
+    }
     for toggle in [Enter, Char(' '), Enter, Char(' ')] {
         assert_eq!(press(Down.into(), &mut params), Noop);
         assert_eq!(press(toggle.into(), &mut params), Applied);
@@ -57,6 +60,7 @@ fn filter_checkboxes_apply_immediately_and_ctrl_r_clears_all_sections() {
     assert!(params.qos.is_empty());
     assert!(params.user.is_none());
     assert!(params.name_pattern.is_none());
+    assert!(params.account.is_none());
 }
 
 #[test]

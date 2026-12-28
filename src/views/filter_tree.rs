@@ -11,7 +11,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::backend::{
     JobState,
-    query::{QueryParams, UserFilter},
+    query::{QueryParams, UserFilter, parse_account},
 };
 
 use super::theme::THEME;
@@ -43,26 +43,61 @@ const SECTION_ORDER: [Section; 4] = [
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Focus {
-    UserField,
-    NameField,
+    Text(usize),
     SectionItem,
 }
 
-#[derive(Default)]
-struct RegexInput {
+#[derive(Clone, Copy)]
+enum TextField {
+    User,
+    Name,
+    Account,
+}
+
+impl TextField {
+    fn parse(self, value: &str) -> Result<Option<&str>, &'static str> {
+        match self {
+            Self::Account => parse_account(value),
+            Self::User | Self::Name => {
+                if value.is_empty() {
+                    return Ok(None);
+                }
+                Regex::new(value).map_err(|_| "Invalid regex")?;
+                Ok(Some(value))
+            }
+        }
+    }
+}
+
+struct TextInput {
+    field: TextField,
     value: String,
     /// UTF-8 byte offset of the insertion point.
     cursor: usize,
     invalid: bool,
 }
 
-impl RegexInput {
-    fn new(pattern: Option<&str>) -> Self {
-        let value = pattern.unwrap_or_default();
+impl TextInput {
+    fn new(field: TextField, value: Option<&str>) -> Self {
+        let value = value.unwrap_or_default();
         Self {
+            field,
             value: value.to_owned(),
             cursor: value.len(),
-            invalid: !value.is_empty() && Regex::new(value).is_err(),
+            invalid: field.parse(value).is_err(),
+        }
+    }
+
+    fn title(&self) -> &'static str {
+        match self.field {
+            TextField::User => match UserFilter::parse(&self.value) {
+                UserFilter::All => "Username (all)",
+                UserFilter::Exact(_) => "Username (exact)",
+                UserFilter::Regex(_) if self.invalid => "Username",
+                UserFilter::Regex(_) => "Username (regex)",
+            },
+            TextField::Name => "Job Name",
+            TextField::Account => "Account",
         }
     }
 
@@ -109,7 +144,7 @@ impl RegexInput {
             }
             _ => return,
         }
-        self.invalid = !self.value.is_empty() && Regex::new(&self.value).is_err();
+        self.invalid = self.field.parse(&self.value).is_err();
     }
 
     /// Keep the character under the cursor (or a blank at the end) in view.
@@ -139,8 +174,7 @@ pub struct FilterTree {
     /// Cursor within the current section's item list
     item_idx: usize,
     // Text input state
-    user_input: RegexInput,
-    name_input: RegexInput,
+    inputs: [TextInput; 3],
     pub editing: bool,
 }
 
@@ -154,19 +188,25 @@ impl FilterTree {
     pub fn new() -> Self {
         Self {
             open: false,
-            focus: Focus::UserField,
+            focus: Focus::Text(0),
             section_idx: 0,
             item_idx: 0,
-            user_input: RegexInput::default(),
-            name_input: RegexInput::default(),
+            inputs: Self::text_inputs(&QueryParams::default()),
             editing: false,
         }
     }
 
+    fn text_inputs(params: &QueryParams) -> [TextInput; 3] {
+        [
+            TextInput::new(TextField::User, params.user.as_deref()),
+            TextInput::new(TextField::Name, params.name_pattern.as_deref()),
+            TextInput::new(TextField::Account, params.account.as_deref()),
+        ]
+    }
+
     /// Sync text inputs from params (call when opening sidebar).
     pub fn sync_from_params(&mut self, params: &QueryParams) {
-        self.user_input = RegexInput::new(params.user.as_deref());
-        self.name_input = RegexInput::new(params.name_pattern.as_deref());
+        self.inputs = Self::text_inputs(params);
     }
 
     pub fn is_editing(&self) -> bool {
@@ -221,8 +261,7 @@ impl FilterTree {
         match key.code {
             KeyCode::Up => {
                 match self.focus {
-                    Focus::UserField => {}
-                    Focus::NameField => self.focus = Focus::UserField,
+                    Focus::Text(i) => self.focus = Focus::Text(i.saturating_sub(1)),
                     Focus::SectionItem => {
                         if self.item_idx > 0 {
                             self.item_idx -= 1;
@@ -236,7 +275,7 @@ impl FilterTree {
                             );
                             self.item_idx = len.saturating_sub(1);
                         } else {
-                            self.focus = Focus::NameField;
+                            self.focus = Focus::Text(self.inputs.len() - 1);
                         }
                     }
                 }
@@ -244,8 +283,8 @@ impl FilterTree {
             }
             KeyCode::Down => {
                 match self.focus {
-                    Focus::UserField => self.focus = Focus::NameField,
-                    Focus::NameField => {
+                    Focus::Text(i) if i + 1 < self.inputs.len() => self.focus = Focus::Text(i + 1),
+                    Focus::Text(_) => {
                         self.focus = Focus::SectionItem;
                         self.section_idx = 0;
                         self.item_idx = 0;
@@ -268,7 +307,7 @@ impl FilterTree {
                 FilterTreeAction::Noop
             }
             KeyCode::Enter => match self.focus {
-                Focus::UserField | Focus::NameField => {
+                Focus::Text(_) => {
                     self.editing = true;
                     FilterTreeAction::Noop
                 }
@@ -300,6 +339,7 @@ impl FilterTree {
                 params.nodes.clear();
                 params.user = None;
                 params.name_pattern = None;
+                params.account = None;
                 self.sync_from_params(params);
                 FilterTreeAction::Applied
             }
@@ -307,25 +347,29 @@ impl FilterTree {
         }
     }
 
-    /// Keep an invalid pattern open for correction without changing the active filter.
-    pub(crate) fn commit_edit(&mut self, params: &mut QueryParams) -> bool {
-        let (input, pattern) = match self.focus {
-            Focus::UserField => (&self.user_input, &mut params.user),
-            Focus::NameField => (&self.name_input, &mut params.name_pattern),
-            Focus::SectionItem => return false,
+    /// Keep an invalid edit open for correction without changing the active filter.
+    pub(crate) fn commit_edit(&mut self, params: &mut QueryParams) -> Result<(), &'static str> {
+        let Focus::Text(i) = self.focus else {
+            return Err("No field selected");
         };
-        if input.invalid {
-            return false;
+        let input = &mut self.inputs[i];
+        let value = input.field.parse(&input.value)?.map(str::to_owned);
+        if value.as_deref().unwrap_or_default() != input.value {
+            *input = TextInput::new(input.field, value.as_deref());
         }
-        *pattern = (!input.value.is_empty()).then(|| input.value.clone());
+        match input.field {
+            TextField::User => params.user = value,
+            TextField::Name => params.name_pattern = value,
+            TextField::Account => params.account = value,
+        }
         self.editing = false;
-        true
+        Ok(())
     }
 
     fn on_text_input(&mut self, key: KeyEvent, params: &mut QueryParams) -> FilterTreeAction {
         match key.code {
             KeyCode::Enter => {
-                if self.commit_edit(params) {
+                if self.commit_edit(params).is_ok() {
                     return FilterTreeAction::Applied;
                 }
             }
@@ -333,11 +377,11 @@ impl FilterTree {
                 self.sync_from_params(params);
                 self.editing = false;
             }
-            _ => match self.focus {
-                Focus::UserField => self.user_input.edit(key),
-                Focus::NameField => self.name_input.edit(key),
-                Focus::SectionItem => {}
-            },
+            _ => {
+                if let Focus::Text(i) = self.focus {
+                    self.inputs[i].edit(key);
+                }
+            }
         }
         FilterTreeAction::Noop
     }
@@ -432,52 +476,33 @@ impl FilterTree {
         let inner = block.inner(area);
         frame.render_widget(block, area);
 
-        if inner.height < 7 || inner.width < 4 {
+        if inner.height < 4 || inner.width < 4 {
             return;
         }
 
-        // ── Text input blocks at the top (3 rows each) ──
-        let user_area = Rect {
-            x: inner.x,
-            y: inner.y,
-            width: inner.width,
-            height: 3,
+        // Scroll the text fields on short terminals, leaving space for the checkboxes.
+        let capacity = usize::from((inner.height - 1) / 3);
+        let end = match self.focus {
+            Focus::Text(i) => i + 1,
+            Focus::SectionItem => self.inputs.len(),
         };
-        let name_area = Rect {
-            x: inner.x,
-            y: inner.y + 3,
-            width: inner.width,
-            height: 3,
-        };
-        let user_title = match UserFilter::parse(&self.user_input.value) {
-            UserFilter::All => "Username (all)",
-            UserFilter::Exact(_) => "Username (exact)",
-            UserFilter::Regex(_) if self.user_input.invalid => "Username",
-            UserFilter::Regex(_) => "Username (regex)",
-        };
-        self.render_input_block(
-            frame,
-            user_area,
-            user_title,
-            &self.user_input,
-            focused && self.focus == Focus::UserField,
-        );
-        self.render_input_block(
-            frame,
-            name_area,
-            "Job Name",
-            &self.name_input,
-            focused && self.focus == Focus::NameField,
-        );
+        let start = end.saturating_sub(capacity);
+        let mut list_area = inner;
+        for (i, input) in self.inputs.iter().enumerate().skip(start).take(capacity) {
+            self.render_input_block(
+                frame,
+                Rect {
+                    height: 3,
+                    ..list_area
+                },
+                input,
+                focused && self.focus == Focus::Text(i),
+            );
+            list_area.y += 3;
+            list_area.height -= 3;
+        }
 
         // ── Section items in the remaining space ──
-        let list_area = Rect {
-            x: inner.x,
-            y: inner.y + 6,
-            width: inner.width,
-            height: inner.height - 6,
-        };
-
         let mut lines: Vec<Line> = Vec::new();
         for (si, sec) in SECTION_ORDER.iter().enumerate() {
             let header = match sec {
@@ -550,8 +575,7 @@ impl FilterTree {
         &self,
         frame: &mut Frame,
         area: Rect,
-        title: &str,
-        input: &RegexInput,
+        input: &TextInput,
         is_focused: bool,
     ) {
         let border_color = if input.invalid {
@@ -562,6 +586,7 @@ impl FilterTree {
             THEME.dim_border
         };
 
+        let title = input.title();
         let title = if input.invalid && !THEME.colors {
             format!(" {title} (invalid) ")
         } else {
@@ -709,20 +734,20 @@ mod tests {
         for key in [Up, Enter, Char('[')] {
             press(&mut tree, &mut params, key);
         }
-        assert!(tree.user_input.invalid);
-        assert_eq!(tree.user_input.value, "Jos[é");
+        assert!(tree.inputs[0].invalid);
+        assert_eq!(tree.inputs[0].value, "Jos[é");
         assert_eq!(press(&mut tree, &mut params, Enter), FilterTreeAction::Noop);
         assert!(tree.is_editing());
         assert_eq!(params.user.as_deref(), Some("José"));
         assert_eq!(press(&mut tree, &mut params, Esc), FilterTreeAction::Noop);
-        assert_eq!(tree.user_input.value, "José");
-        assert!(!tree.user_input.invalid);
-        assert_eq!(tree.user_input.cursor, "José".len());
+        assert_eq!(tree.inputs[0].value, "José");
+        assert!(!tree.inputs[0].invalid);
+        assert_eq!(tree.inputs[0].cursor, "José".len());
     }
 
     #[test]
     fn shortcuts_never_insert_letters() {
-        let mut input = RegexInput::new(Some("one café  !"));
+        let mut input = TextInput::new(TextField::Name, Some("one café  !"));
         input.edit(KeyCode::Left.into());
         for modifier in [
             KeyModifiers::CONTROL,
@@ -743,7 +768,7 @@ mod tests {
 
     #[test]
     fn movement_and_deletion_stop_at_grapheme_boundaries() {
-        let mut input = RegexInput::new(Some("e\u{301}界"));
+        let mut input = TextInput::new(TextField::Name, Some("e\u{301}界"));
         for key in [Right, Delete, Home, Left, Backspace, Right, Backspace] {
             input.edit(key.into());
         }
@@ -771,7 +796,7 @@ mod tests {
                     tree.render(frame, frame.area(), true, &params, &[], &[], &[], &[]);
                 })
                 .unwrap();
-            let y = if tree.focus == Focus::UserField { 2 } else { 5 };
+            let y = if tree.focus == Focus::Text(0) { 2 } else { 5 };
             let row = (2..8)
                 .map(|x| frame.buffer[(x, y)].symbol())
                 .collect::<String>();
@@ -785,5 +810,11 @@ mod tests {
         assert_eq!(draw(Left), (Position::new(7, 5), "def界 x".into()));
         assert_eq!(draw(Left), (Position::new(6, 5), "cdef界 ".into()));
         assert_eq!(draw(Home), (Position::new(2, 5), "abcdef".into()));
+        draw(Enter);
+        draw(Down);
+        draw(Enter);
+        assert_eq!(draw(Char('[')), (Position::new(3, 5), "[     ".into()));
+        assert_eq!(draw(Enter).1, "[     ");
+        assert_eq!(params.account.as_deref(), Some("["));
     }
 }
