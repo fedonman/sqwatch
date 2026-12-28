@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The changelog check compares Unreleased bullets against the pull request base and allows dated release promotions. [PR #129](https://github.com/fedonman/sqwatch/pull/129)
 - Release validation now rejects missing or empty notes before publishing to crates.io. [PR #131](https://github.com/fedonman/sqwatch/pull/131)
 - Keyboard help scrolls on short terminals and keeps the close shortcut visible. [PR #133](https://github.com/fedonman/sqwatch/pull/133)
+- Help and version flags reject extra arguments with exit status 2. [PR #135](https://github.com/fedonman/sqwatch/pull/135)
 
 ## [0.4.0] - 2026-12-28
 
