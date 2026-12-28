@@ -2,6 +2,7 @@ pub mod chrome;
 pub mod custom_widget;
 pub mod fields;
 pub mod filter_tree;
+pub(crate) mod job_detail;
 pub mod job_table;
 pub mod output_widget;
 pub mod script_widget;

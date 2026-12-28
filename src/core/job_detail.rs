@@ -76,17 +76,21 @@ impl JobDetailResolver {
             Some(Lookup::Failed(at)) if at.elapsed() < RETRY_AFTER => return,
             _ => {}
         }
-        if self.pending.as_deref() == Some(job_id) {
+        if self.is_pending(job_id) {
             return;
         }
         self.pending = Some(job_id.to_string());
         let _ = self.request_tx.send(job_id.to_string());
     }
 
+    pub(crate) fn is_pending(&self, job_id: &str) -> bool {
+        self.pending.as_deref() == Some(job_id)
+    }
+
     /// Poll for resolved results and update the cache.
     pub fn poll(&mut self) {
         while let Ok((job_id, detail)) = self.result_rx.try_recv() {
-            if self.pending.as_deref() == Some(&job_id) {
+            if self.is_pending(&job_id) {
                 self.pending = None;
             }
             let lookup = detail.map_or_else(|| Lookup::Failed(Instant::now()), Lookup::Found);
@@ -174,6 +178,7 @@ mod tests {
             stderr_file: None,
             command: None,
             work_dir: None,
+            all: HashMap::new(),
         }
     }
 

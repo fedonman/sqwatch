@@ -34,6 +34,7 @@ use crate::{
         custom_widget::CustomOutputWidget,
         fields::{FieldAction, FieldSelector, JobField, OrderedField, SortDirection},
         filter_tree::{FilterTree, FilterTreeAction},
+        job_detail::JobDetailPopup,
         job_table::{CancelTargets, JobTable},
         output_widget::{OutputWidget, StreamKind},
         script_widget::ScriptWidget,
@@ -82,6 +83,7 @@ pub struct Dashboard {
     pub login_user: String,
     pending_cancel: CancelTargets,
     show_help: bool,
+    detail_popup: Option<JobDetailPopup>,
     job_detail_resolver: JobDetailResolver,
     job_fetcher: JobFetcher,
     pending_filter_apply: bool,
@@ -221,6 +223,7 @@ impl Dashboard {
             login_user: login_user.unwrap_or_else(|| "unknown".into()),
             pending_cancel: CancelTargets::default(),
             show_help: false,
+            detail_popup: None,
             job_detail_resolver: JobDetailResolver::new(),
             job_fetcher: JobFetcher::new(),
             pending_filter_apply: false,
@@ -459,6 +462,14 @@ impl Dashboard {
         }
 
         // Popups
+        if let Some(popup) = &mut self.detail_popup {
+            if popup.loading && !self.job_detail_resolver.is_pending(&popup.job_id) {
+                let detail = self.job_detail_resolver.get_cached(&popup.job_id);
+                popup.finish(detail.map(|d| &d.all));
+            }
+            popup.render(frame, popup_rect(frame.area(), 90, 85));
+        }
+
         if self.widget_sel.visible {
             let custom_count = self.visible_widgets.custom.len();
             let pct_h = (45 + custom_count as u16 * 3).min(80);
@@ -541,16 +552,12 @@ impl Dashboard {
                 }
             }
 
-            // Request detail from background resolver (no-op if cached or in-flight)
-            self.job_detail_resolver.request(&id);
-
-            // Push cached detail to widgets that need it
-            let detail = self.job_detail_resolver.get_cached(&id).cloned();
-            if let Some(ref d) = detail {
-                self.stdout_widget.set_detail(d);
-                self.stderr_widget.set_detail(d);
-                self.script.set_detail(d);
+            // The resolver keeps only the latest request. A queue refresh
+            // must not replace the job being inspected while it loads.
+            if self.detail_popup.is_none() {
+                self.job_detail_resolver.request(&id);
             }
+            self.push_resolved_details();
         } else {
             self.script.clear_job();
             self.stdout_widget.clear_job();
@@ -566,10 +573,7 @@ impl Dashboard {
         let Some(job) = self.table.focused_job() else {
             return;
         };
-        let id = job.job_id.clone();
-
-        let detail = self.job_detail_resolver.get_cached(&id).cloned();
-        if let Some(ref d) = detail {
+        if let Some(d) = self.job_detail_resolver.get_cached(&job.job_id) {
             self.stdout_widget.set_detail(d);
             self.stderr_widget.set_detail(d);
             self.script.set_detail(d);
@@ -701,6 +705,14 @@ impl Dashboard {
         }
 
         // ── Popup-level dispatch (highest priority) ──
+        if let Some(popup) = &mut self.detail_popup {
+            match key.code {
+                KeyCode::Esc | KeyCode::Enter => self.detail_popup = None,
+                code => popup.handle_key(code),
+            }
+            return;
+        }
+
         if !self.pending_cancel.ids.is_empty() {
             match key.code {
                 KeyCode::Char('y') => self.do_cancel(),
@@ -848,6 +860,16 @@ impl Dashboard {
 
     fn on_table_key(&mut self, key: KeyEvent) {
         match (key.modifiers, key.code) {
+            (KeyModifiers::NONE, KeyCode::Enter) => {
+                if let Some(job) = self.table.focused_job() {
+                    self.job_detail_resolver.request(&job.job_id);
+                    self.detail_popup = Some(JobDetailPopup::new(job.job_id.clone()));
+                } else if self.table.jobs.is_empty() {
+                    self.flash("No job selected.".into(), 3);
+                } else {
+                    self.flash("Press g to expand the array and choose a task.".into(), 3);
+                }
+            }
             (_, KeyCode::Up) => {
                 self.table.retreat();
             }
@@ -1276,6 +1298,7 @@ fn help_lines() -> Vec<Line<'static>> {
         Line::raw(""),
         header("  Job table"),
         row("Up / Down", "Navigate jobs"),
+        row("Enter", "Show job details"),
         row("g", "Group / expand job arrays"),
         row("Space", "Mark / unmark job"),
         row("Ctrl+A", "Select / deselect all"),

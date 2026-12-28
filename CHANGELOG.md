@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Choose `GPU` in the `Ctrl+C` column picker to see per-node resources such as `gres:gpu:a100:2`. [PR #75](https://github.com/fedonman/sqwatch/pull/75)
 - Add `Limit` and `Left` with `Ctrl+C` to see each job's time limit and time remaining. [PR #76](https://github.com/fedonman/sqwatch/pull/76)
 - Add `Array` and `Task` columns with `Ctrl+C` or press `g` to group tasks by parent and see counts by state. `Ctrl+X` on a group asks before cancelling the whole array. [PR #80](https://github.com/fedonman/sqwatch/pull/80)
+- Press `Enter` on a job to see its dependencies, time limit and all other cached `scontrol` fields in a scrollable popup. [PR #81](https://github.com/fedonman/sqwatch/pull/81)
 
 ### Changed
 

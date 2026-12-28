@@ -329,6 +329,7 @@ mod tests {
             stderr_file: None,
             command: None,
             work_dir: None,
+            all: Default::default(),
         };
 
         let mut widget = OutputWidget::new_for(StreamKind::Stdout);
