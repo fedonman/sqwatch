@@ -27,7 +27,7 @@ A lightweight terminal UI for watching and managing SLURM job queues in real tim
 - **Log viewer.** Tail stdout and stderr logs in real time. Changes to the files are picked up automatically with the `notify` crate.
 - **Custom output widgets.** Add your own file-watching panels for any job output files. JSON is pretty-printed for you.
 - **Widget layout.** Toggle individual panels on and off (filters, script, stdout, stderr, custom widgets) and save the layout you prefer.
-- **Clipboard support.** Copy a widget's contents to the system clipboard with OSC 52, which works over SSH and inside tmux without X11 or Wayland.
+- **Clipboard support.** Copy job IDs or a widget's contents to the system clipboard with OSC 52, which works over SSH and inside tmux without X11 or Wayland.
 - **Bulk actions.** Select jobs and press `Ctrl+X` to check the count and first few job IDs before cancelling. If a batch fails, sqwatch still sends the remaining batches to `scancel` and shows the errors. The confirmed count includes only jobs in successful batches.
 
 ## Requirements
@@ -145,6 +145,7 @@ Press `Esc` on the job table to quit. Neither `q` nor `Ctrl+C` quits the app.
 | `g` | Group tasks by array or return to individual queue rows |
 | `Space` | Toggle selection on focused job |
 | `Ctrl+A` | Select / deselect all |
+| `i` | Copy full marked IDs in order, separated by commas, or the focused ID if nothing is marked. Array groups contribute their parent IDs. |
 | `Ctrl+X` | Cancel marked rows or, with no marks, the focused array group (`y` confirms, `n` or `Esc` backs out) |
 | `Ctrl+C` | Open column / sort configuration (also from the filter sidebar) |
 

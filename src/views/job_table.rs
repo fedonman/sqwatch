@@ -390,6 +390,35 @@ impl JobTable {
             .collect()
     }
 
+    /// Full IDs and the label for the clipboard notice. A grouped row
+    /// contributes its parent ID, while an expanded task keeps its suffix.
+    pub(crate) fn clipboard_ids(&self) -> Option<(String, &'static str)> {
+        let focused = self.tbl_state.selected();
+        let indices = if self.marked.is_empty() {
+            focused.as_slice()
+        } else {
+            &self.marked
+        };
+        let mut ids = String::new();
+        let mut has_parent = false;
+        for &i in indices {
+            let (id, parent) = self.rows.get(i)?.key(&self.jobs);
+            if !ids.is_empty() {
+                ids.push(',');
+            }
+            ids.push_str(id);
+            has_parent |= parent;
+        }
+        let label = match (indices.len(), has_parent) {
+            (0, _) => return None,
+            (1, false) => "Job ID",
+            (1, true) => "Array parent ID",
+            (_, false) => "Job IDs",
+            (_, true) => "Job IDs (including array parent IDs)",
+        };
+        Some((ids, label))
+    }
+
     pub(crate) fn cancel_targets(&self) -> CancelTargets {
         if self.marked.is_empty()
             && let Some(i) = self.tbl_state.selected()
@@ -450,6 +479,51 @@ mod tests {
             job_id: id.into(),
             ..Job::default()
         }
+    }
+
+    #[test]
+    fn clipboard_ids_fall_back_to_focus_without_marking_a_job_for_cancellation() {
+        let mut table = JobTable::new();
+        assert_eq!(table.clipboard_ids(), None);
+        table.set_jobs(vec![job("123"), job("456")]);
+        table.advance();
+        assert_eq!(table.clipboard_ids(), Some(("456".into(), "Job ID")));
+        assert!(table.cancel_targets().ids.is_empty());
+    }
+
+    #[test]
+    fn clipboard_ids_keep_full_task_ids_in_mark_order_over_focus() {
+        let mut table = JobTable::new();
+        table.set_jobs(vec![job("7654321_102"), job("42"), job("7654321_[1-9,11]")]);
+        assert_eq!(
+            table.clipboard_ids(),
+            Some(("7654321_102".into(), "Job ID"))
+        );
+        table.retreat();
+        table.flip_selection();
+        table.advance();
+        table.flip_selection();
+        table.advance();
+        assert_eq!(
+            table.clipboard_ids(),
+            Some(("7654321_[1-9,11],7654321_102".into(), "Job IDs"))
+        );
+    }
+
+    #[test]
+    fn clipboard_ids_identify_array_parents_for_focused_and_marked_groups() {
+        let mut table = JobTable::new();
+        table.set_jobs(vec![job("15_1"), job("15_2"), job("16")]);
+        table.toggle_arrays().unwrap();
+        assert_eq!(
+            table.clipboard_ids(),
+            Some(("15".into(), "Array parent ID"))
+        );
+        table.mark_all();
+        assert_eq!(
+            table.clipboard_ids(),
+            Some(("15,16".into(), "Job IDs (including array parent IDs)"))
+        );
     }
 
     #[test]
