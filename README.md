@@ -158,10 +158,16 @@ On an array group, press `g` to expand it and choose a task first.
 Press `r` in the popup to run `scontrol show job` again for that job. Reopening the popup and refreshing the queue reuse the cached snapshot.
 If the refresh fails, the popup labels the last successful snapshot as cached. Press `r` to retry immediately.
 
-For a pending job or individual array task, opening the popup also asks `squeue --start` for an estimate and `sprio` for the weighted priority factors in each partition.
-Reopen the popup to check these again. Both `r` and regular queue refreshes skip these lookups.
-**No estimate yet** means the scheduler hasn't supplied a start time.
-The priority breakdown needs `sprio` and SLURM's multifactor priority plugin. If either lookup is unavailable, you can still see the other results.
+For pending jobs, opening the popup also asks `squeue --start` for a start estimate and `sprio` for weighted priority factors in each partition.
+The priority breakdown requires SLURM's multifactor priority plugin.
+
+- For an ordinary job, the two commands run independently. If one fails, you can still see the other result.
+- For an array task like `12345_7`, sqwatch needs the task's numeric job ID from `squeue --start` to run `sprio`.
+  If the start time is `Unknown`, the popup shows **No estimate yet** and sqwatch still uses the ID to check priority.
+  If the lookup fails or returns no matching row with a valid ID, sqwatch skips `sprio` and both results are unavailable.
+- A compressed range like `12345_[8-5000]` doesn't identify a single task, so sqwatch skips both lookups.
+
+Reopen the popup to check scheduling again. Both `r` and regular queue refreshes skip these lookups.
 
 Long values wrap. Scroll with `Up` / `Down` or `PageUp` / `PageDown`, jump with `Home` / `End`, and close with `Esc` or `Enter`.
 
