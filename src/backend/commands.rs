@@ -13,16 +13,18 @@ pub fn check_slurm_available() -> Result<()> {
     use std::process::Command as StdCommand;
     match StdCommand::new("squeue").arg("--version").output() {
         Ok(out) if out.status.success() => Ok(()),
-        Ok(out) => color_eyre::eyre::bail!(failure_message("squeue --version", &out)),
+        Ok(out) => {
+            color_eyre::eyre::bail!(failure_message("squeue --version", &out));
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             color_eyre::eyre::bail!(
                 "SLURM tools not found.\n\
                  Please ensure squeue, sinfo, and other SLURM utilities \
                  are installed and available in your PATH."
-            )
+            );
         }
         Err(e) => {
-            color_eyre::eyre::bail!("Failed to run squeue: {}", e)
+            color_eyre::eyre::bail!("Failed to run squeue: {}", e);
         }
     }
 }
