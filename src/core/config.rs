@@ -133,11 +133,29 @@ fn write_atomically(path: &Path, contents: &str) -> Result<(), String> {
         .unwrap_or("config");
     let tmp = parent.join(format!(".{}.{}.tmp", name, std::process::id()));
 
-    let filled = (|| -> io::Result<()> {
-        let mut file = fs::File::create(&tmp)?;
-        file.write_all(contents.as_bytes())?;
-        file.sync_all()
-    })();
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
+        // The replacement inherits the temp file's mode. Keep it private from
+        // creation and respect stricter owner permissions on the original.
+        let mode = match fs::metadata(path) {
+            Ok(meta) => meta.permissions().mode() & 0o600,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => 0o600,
+            Err(e) => return Err(format!("Failed to inspect {}: {}", path.display(), e)),
+        };
+        options.mode(mode);
+    }
+
+    let mut file = options
+        .open(&tmp)
+        .map_err(|e| format!("Failed to write {}: {}", path.display(), e))?;
+    let filled = file
+        .write_all(contents.as_bytes())
+        .and_then(|_| file.sync_all());
+    drop(file);
 
     if let Err(e) = filled {
         let _ = fs::remove_file(&tmp);
@@ -491,6 +509,39 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), "second");
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn writing_keeps_config_files_private() {
+        use std::{env, os::unix::fs::PermissionsExt, process::Command};
+
+        // Set the umask in a child so parallel tests keep their own permissions.
+        if env::var_os("SQWATCH_TEST_UMASK").is_none() {
+            let output = Command::new("sh")
+                .args(["-c", r#"umask 022 && exec "$0" --exact "$1""#])
+                .arg(env::current_exe().unwrap())
+                .arg(std::thread::current().name().unwrap())
+                .env("SQWATCH_TEST_UMASK", "022")
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            return;
+        }
+
+        let dir = TempDir::new();
+        let path = dir.file("settings.json");
+        let mode = || fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        write_atomically(&path, "first").unwrap();
+        assert_eq!(mode(), 0o600);
+
+        for (before, after) in [(0o600, 0o600), (0o400, 0o400), (0o644, 0o600)] {
+            fs::set_permissions(&path, fs::Permissions::from_mode(before)).unwrap();
+            let contents = format!("replaced {before:o}");
+            write_atomically(&path, &contents).unwrap();
+            assert_eq!(mode(), after);
+            assert_eq!(fs::read_to_string(&path).unwrap(), contents);
+        }
+    }
+
     #[test]
     fn writing_leaves_no_temp_file_behind() {
         let dir = TempDir::new();
@@ -508,19 +559,18 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_write_leaves_the_original_alone() {
+    fn a_temp_file_collision_leaves_both_files_alone() {
         let dir = TempDir::new();
         let path = dir.file("settings.json");
         write_atomically(&path, r#"{"refresh_secs": 7}"#).unwrap();
 
-        // A directory where the temp file wants to go: the fill step fails and
-        // the rename never runs.
         let blocker = dir
             .0
             .join(format!(".settings.json.{}.tmp", std::process::id()));
-        fs::create_dir(&blocker).unwrap();
+        fs::write(&blocker, "other file").unwrap();
 
         assert!(write_atomically(&path, "replacement").is_err());
+        assert_eq!(fs::read_to_string(&blocker).unwrap(), "other file");
         assert_eq!(fs::read_to_string(&path).unwrap(), r#"{"refresh_secs": 7}"#);
     }
 
