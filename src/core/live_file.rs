@@ -2,13 +2,13 @@ use std::{
     fmt,
     fs::File,
     io::{self, Read, Seek},
-    path::{Path, PathBuf},
+    path::PathBuf,
     thread,
     time::Duration,
 };
 
 use crossbeam::{
-    channel::{Receiver, RecvError, SendError, Sender, unbounded},
+    channel::{Receiver, RecvError, SendError, Sender, after, never, unbounded},
     select,
 };
 use notify::{RecursiveMode, Watcher, event::ModifyKind};
@@ -59,7 +59,7 @@ pub struct LiveFileMonitor {
 struct FileObserver {
     output: Sender<StreamResult>,
     inbox: Receiver<MonitorMsg>,
-    channel_back: Sender<MonitorMsg>,
+    pending_path: Option<PathBuf>,
     watched: Option<PathBuf>,
     poll_interval: Duration,
 }
@@ -82,13 +82,12 @@ impl FileObserver {
     fn create(
         output: Sender<StreamResult>,
         inbox: Receiver<MonitorMsg>,
-        channel_back: Sender<MonitorMsg>,
         poll_interval: Duration,
     ) -> Self {
         FileObserver {
             output,
             inbox,
-            channel_back,
+            pending_path: None,
             watched: None,
             poll_interval,
         }
@@ -114,64 +113,61 @@ impl FileObserver {
 
         let (mut content_tx, mut content_rx) = unbounded::<io::Result<LogChunk>>();
         let (mut notify_tx, mut notify_rx) = unbounded::<()>();
-        let _ = (&content_tx, &notify_rx);
 
         loop {
+            // Only a missing log needs a timer. The inbox stays live while we
+            // wait, so a new selection replaces any outstanding retry.
+            let retry = if self.pending_path.is_some() {
+                after(self.poll_interval)
+            } else {
+                never()
+            };
             select! {
                 recv(self.inbox) -> msg => {
-                    match msg? {
-                        MonitorMsg::WatchPath(new_path) => {
-                            (content_tx, content_rx) = unbounded();
-                            (notify_tx, notify_rx) = unbounded::<()>();
+                    let MonitorMsg::WatchPath(new_path) = msg?;
+                    self.pending_path = new_path;
+                    (content_tx, content_rx) = unbounded();
+                    (notify_tx, notify_rx) = unbounded();
 
-                            if let Some(old) = &self.watched {
-                                let _ = watcher.unwatch(old);
-                                self.watched = None;
-                            }
-
-                            if let Some(p) = new_path {
-                                match watcher.watch(Path::new(&p), RecursiveMode::NonRecursive) {
-                                    Ok(_) => {
-                                        self.watched = Some(p.clone());
-                                        let interval = self.poll_interval;
-                                        let tx = content_tx.clone();
-                                        let rx = notify_rx.clone();
-                                        thread::spawn(move || {
-                                            IncrementalReader::create(tx, rx, p, interval)
-                                                .read_loop()
-                                        });
-                                    }
-                                    Err(_) if !p.exists() => {
-                                        // File doesn't exist yet (e.g. pending job).
-                                        // Poll until it appears, then set up the watch.
-                                        let interval = self.poll_interval;
-                                        let inbox_tx = self.channel_back.clone();
-                                        thread::spawn(move || {
-                                            loop {
-                                                thread::sleep(interval);
-                                                if p.exists() {
-                                                    let _ = inbox_tx
-                                                        .send(MonitorMsg::WatchPath(Some(p)));
-                                                    break;
-                                                }
-                                            }
-                                        });
-                                    }
-                                    Err(e) => {
-                                        let _ = self.output.send(Err(MonitorError::Watcher(e)));
-                                    }
-                                }
-                            } else {
-                                let _ = content_tx.send(Ok(LogChunk::Replace(String::new())));
-                            }
-                        }
+                    if let Some(old) = self.watched.take() {
+                        let _ = watcher.unwatch(&old);
+                    }
+                    if self.pending_path.is_none() {
+                        let _ = content_tx.send(Ok(LogChunk::Replace(String::new())));
                     }
                 }
-                recv(fs_rx) -> _ => { let _ = notify_tx.send(()); }
+                recv(retry) -> _ => {}
+                recv(fs_rx) -> _ => {
+                    let _ = notify_tx.send(());
+                    continue;
+                }
                 recv(content_rx) -> msg => {
                     if let Ok(inner) = msg {
                         let _ = self.output.send(inner.map_err(MonitorError::File));
                     }
+                    continue;
+                }
+            }
+
+            let Some(path) = self.pending_path.take() else {
+                continue;
+            };
+            match watcher.watch(&path, RecursiveMode::NonRecursive) {
+                Ok(()) => {
+                    self.watched = Some(path.clone());
+                    let tx = content_tx.clone();
+                    let rx = notify_rx.clone();
+                    let interval = self.poll_interval;
+                    thread::spawn(move || {
+                        IncrementalReader::create(tx, rx, path, interval).read_loop()
+                    });
+                }
+                // The log may have appeared since watch() failed.
+                Err(e) if matches!(e.kind, notify::ErrorKind::PathNotFound) || !path.exists() => {
+                    self.pending_path = Some(path);
+                }
+                Err(e) => {
+                    let _ = self.output.send(Err(MonitorError::Watcher(e)));
                 }
             }
         }
@@ -272,7 +268,7 @@ impl IncrementalReader {
 impl LiveFileMonitor {
     pub fn new(output: Sender<StreamResult>, poll_interval: Duration) -> Self {
         let (tx, rx) = unbounded();
-        let mut observer = FileObserver::create(output, rx, tx.clone(), poll_interval);
+        let mut observer = FileObserver::create(output, rx, poll_interval);
         thread::spawn(move || observer.event_loop());
 
         Self {
@@ -292,8 +288,11 @@ impl LiveFileMonitor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crossbeam::channel::RecvTimeoutError;
     use std::{
         env, fs,
+        io::Write,
+        path::Path,
         sync::atomic::{AtomicU32, Ordering},
     };
 
@@ -448,5 +447,76 @@ mod tests {
         log.rewrite("café\n");
         reader.read_new_content().unwrap();
         assert_eq!(out.recv().unwrap().unwrap(), append("é\n"));
+    }
+
+    fn watch_missing_log() -> (TempLog, LiveFileMonitor, Receiver<StreamResult>) {
+        let pending = TempLog::with("");
+        fs::remove_file(&pending.0).unwrap();
+        let (sink, out) = unbounded();
+        let mut monitor = LiveFileMonitor::new(sink, Duration::from_millis(10));
+        monitor.set_file_path(Some(pending.0.clone()));
+        assert!(matches!(
+            out.recv_timeout(Duration::from_millis(50)),
+            Err(RecvTimeoutError::Timeout)
+        ));
+        (pending, monitor, out)
+    }
+
+    fn next_chunk(out: &Receiver<StreamResult>) -> LogChunk {
+        out.recv_timeout(Duration::from_secs(2))
+            .unwrap()
+            .unwrap_or_else(|err| panic!("{err}"))
+    }
+
+    #[test]
+    fn late_file_cannot_replace_a_new_selection() {
+        let (pending, mut monitor, out) = watch_missing_log();
+        let selected = TempLog::with("selected job\n");
+        monitor.set_file_path(Some(selected.0.clone()));
+        assert_eq!(next_chunk(&out), replace("selected job\n"));
+
+        pending.rewrite("obsolete job\n");
+        assert!(matches!(
+            out.recv_timeout(Duration::from_millis(150)),
+            Err(RecvTimeoutError::Timeout)
+        ));
+        File::options()
+            .append(true)
+            .open(&selected.0)
+            .unwrap()
+            .write_all(b"more output\n")
+            .unwrap();
+        assert_eq!(next_chunk(&out), append("more output\n"));
+    }
+
+    #[test]
+    fn late_file_cannot_restart_a_cleared_pane() {
+        let (pending, mut monitor, out) = watch_missing_log();
+        monitor.set_file_path(None);
+        assert_eq!(next_chunk(&out), replace(""));
+
+        pending.rewrite("obsolete job\n");
+        assert!(matches!(
+            out.recv_timeout(Duration::from_millis(150)),
+            Err(RecvTimeoutError::Timeout)
+        ));
+    }
+
+    #[test]
+    fn dropping_a_monitor_stops_waiting_for_a_missing_file() {
+        let (_pending, monitor, out) = watch_missing_log();
+        drop(monitor);
+        assert!(matches!(
+            out.recv_timeout(Duration::from_secs(2)),
+            Err(RecvTimeoutError::Disconnected)
+        ));
+    }
+
+    #[test]
+    fn a_selected_missing_file_is_read_when_it_appears() {
+        let (pending, _monitor, out) = watch_missing_log();
+        let started = TempLog::with("started job\n");
+        fs::rename(&started.0, &pending.0).unwrap();
+        assert_eq!(next_chunk(&out), replace("started job\n"));
     }
 }

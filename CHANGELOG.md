@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Switching jobs or clearing a log pane stops waiting for the old file, even if it appears later. [PR #99](https://github.com/fedonman/sqwatch/pull/99)
+
 ## [0.4.0] - 2026-12-28
 
 ### Added
