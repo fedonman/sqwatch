@@ -156,6 +156,16 @@ impl QueryParams {
     }
 }
 
+/// Fetches jobs from `squeue` before the dashboard applies regex filters.
+///
+/// `squeue` filters by `account`, `statuses`, `partitions`, `qos`, `nodes`, and
+/// exact usernames. For `alice`, this function passes `--user alice`. If `user`
+/// contains a regex metacharacter (as in `^al`), a comma, or whitespace, it
+/// omits `--user` and may return jobs for any user.
+///
+/// Direct callers must apply regex filters to the returned jobs themselves.
+/// In a custom [`QueryParams::fmt`], join codes with [`FIELD_SEP`] and include
+/// `%u` for a `user` regex, `%j` for `name_pattern`, and `%i` for `job_id_pattern`.
 pub async fn fetch_jobs(params: &QueryParams) -> Result<Vec<Job>> {
     if !params.is_valid_format() {
         color_eyre::eyre::bail!("internal error: invalid squeue format string");
