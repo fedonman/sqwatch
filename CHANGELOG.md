@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The filter guide lists the available fields and shows how to match a dotted username exactly. [PR #151](https://github.com/fedonman/sqwatch/pull/151)
 - The `fetch_jobs` API reference explains which filters callers must apply locally. [PR #153](https://github.com/fedonman/sqwatch/pull/153)
 - The contributor guide describes the queue separator, input channel and background workers. [PR #155](https://github.com/fedonman/sqwatch/pull/155)
+- The pending-job guide explains when array priority depends on the start lookup. [PR #157](https://github.com/fedonman/sqwatch/pull/157)
 
 ### Fixed
 
