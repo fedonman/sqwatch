@@ -101,7 +101,13 @@ impl JobField {
         // These codes are valid in squeue --format but rejected by --sort.
         !matches!(
             self,
-            JobField::Gres | JobField::ArrayJobId | JobField::ArrayTaskId
+            JobField::ArrayJobId
+                | JobField::ArrayTaskId
+                | JobField::QoS
+                | JobField::Gres
+                | JobField::Account
+                | JobField::WorkDir
+                | JobField::PendReason
         )
     }
 
@@ -715,6 +721,28 @@ mod tests {
             assert_eq!(field.format_code(), code);
             assert!(!field.is_sortable());
         }
+    }
+
+    #[test]
+    fn enter_keeps_display_only_columns_out_of_the_sort_order() {
+        use JobField::{Account, Id, PendReason, Priority, QoS, WorkDir};
+
+        let columns = [Id, QoS, Account, WorkDir, PendReason, Priority];
+        let mut picker = FieldSelector::new(columns.to_vec(), vec![]);
+        for _ in columns {
+            picker.handle_key(KeyCode::Enter.into());
+            picker.handle_key(KeyCode::Down.into());
+        }
+
+        assert_eq!(picker.active, columns);
+        assert_eq!(
+            picker
+                .sort_list
+                .iter()
+                .map(|key| key.field)
+                .collect::<Vec<_>>(),
+            [Id, Priority]
+        );
     }
 
     #[test]

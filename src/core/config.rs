@@ -446,7 +446,7 @@ mod tests {
     fn columns_are_saved_by_variant_name() {
         let columns = JobField::enumerate();
         let sort = vec![OrderedField {
-            field: JobField::PendReason,
+            field: JobField::SubmitTime,
             direction: SortDirection::Desc,
         }];
 
@@ -459,23 +459,46 @@ mod tests {
     }
 
     #[test]
-    fn saved_gpu_column_is_kept_but_its_sort_key_is_ignored() {
-        let (layout, _) = parse_columns(
-            r#"{"columns": ["Id", "Gres"],
+    fn saved_display_only_columns_are_kept_but_their_sort_keys_are_ignored() {
+        use JobField::{Account, Gres, Id, PendReason, Priority, QoS, WorkDir};
+
+        let (layout, unknown) = parse_columns(
+            r#"{"columns": ["Id", "Gres", "QoS", "Account", "WorkDir", "PendReason", "Priority"],
                 "sort": [{"field": "Gres", "direction": "desc"},
+                         {"field": "Priority", "direction": "desc"},
+                         {"field": "QoS", "direction": "asc"},
+                         {"field": "Account", "direction": "desc"},
+                         {"field": "WorkDir", "direction": "asc"},
+                         {"field": "PendReason", "direction": "desc"},
                          {"field": "Id", "direction": "asc"}]}"#,
         );
         let (columns, sort) = layout.unwrap();
-        assert_eq!(columns, [JobField::Id, JobField::Gres]);
-        assert_eq!(sort.len(), 1);
-        assert_eq!(sort[0].field, JobField::Id);
+        assert_eq!(
+            columns,
+            [Id, Gres, QoS, Account, WorkDir, PendReason, Priority]
+        );
+        assert_eq!(
+            sort,
+            [
+                OrderedField {
+                    field: Priority,
+                    direction: SortDirection::Desc
+                },
+                OrderedField {
+                    field: Id,
+                    direction: SortDirection::Asc
+                },
+            ]
+        );
+        assert!(unknown.is_empty());
     }
 
     #[test]
     fn a_file_saved_with_headings_still_loads() {
         let (layout, unknown) = parse_columns(
             r#"{"columns": ["ID", "Name", "Submit", "Start", "End", "Reason"],
-                "sort": [{"field": "Reason", "direction": "desc"}]}"#,
+                "sort": [{"field": "Reason", "direction": "desc"},
+                         {"field": "ID", "direction": "desc"}]}"#,
         );
 
         let (columns, sort) = layout.unwrap();
@@ -493,7 +516,7 @@ mod tests {
         assert_eq!(
             sort,
             vec![OrderedField {
-                field: JobField::PendReason,
+                field: JobField::Id,
                 direction: SortDirection::Desc,
             }]
         );
