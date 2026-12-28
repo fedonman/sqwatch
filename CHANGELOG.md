@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The table and state filter recognize CONFIGURING, STAGE_OUT, DEADLINE and REQUEUED jobs. [PR #147](https://github.com/fedonman/sqwatch/pull/147)
 - The Slurm test fixture applies state, partition and QoS filters to queue rows. [PR #149](https://github.com/fedonman/sqwatch/pull/149)
 
+### Changed
+
+- The filter guide lists the available fields and shows how to match a dotted username exactly. [PR #151](https://github.com/fedonman/sqwatch/pull/151)
+
 ### Fixed
 
 - Switching jobs or clearing a log pane stops waiting for the old file, even if it appears later. [PR #99](https://github.com/fedonman/sqwatch/pull/99)
