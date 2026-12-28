@@ -38,7 +38,11 @@ pub fn with_slurm_env(scenario: &str, vars: &[(&str, &str)], test: impl FnOnce()
         .env("SQWATCH_SLURM_EXIT", "42")
         .output();
     let ran = log.is_dir();
-    fs::remove_dir_all(home).unwrap();
+    // A background scontrol can outlive the test. Move its log path out of
+    // reach before walking the directory so it cannot add files mid-cleanup.
+    let finished = home.with_extension("done");
+    fs::rename(&home, &finished).unwrap();
+    fs::remove_dir_all(finished).unwrap();
     let output = result.unwrap();
     assert!(
         ran && output.status.success(),
