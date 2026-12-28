@@ -10,7 +10,8 @@
 
 A lightweight terminal UI for watching and managing SLURM job queues in real time.
 
-`sqwatch` gives you a live, interactive dashboard for your SLURM cluster right in the terminal. You can browse jobs, read their scripts and logs, filter by any field, and cancel jobs without leaving the command line.
+`sqwatch` gives you a live, interactive dashboard for your SLURM cluster right in the terminal. You can browse jobs, read their scripts and logs, and cancel jobs without leaving the command line.
+Use the [filter sidebar](#filter-sidebar) to narrow the queue by username, job name, account, job ID, state, node, partition, or QoS.
 
 <p align="center">
   <img src="sqwatch-demo.png" alt="sqwatch dashboard: job table, a following stdout tail, and the submission script" width="900">
@@ -189,8 +190,12 @@ To cancel individual tasks, keep the array expanded and mark those rows. Unmark 
 
 ### Filter Sidebar
 
-An exact username such as `alice` goes directly to `squeue --user alice`.
-Use a regex such as `^ali` for a prefix or `.*ali.*` for a substring. sqwatch matches these patterns locally after fetching jobs for all users.
+Enter a plain name such as `alice` in **Username** for an exact match via `squeue --user alice`.
+If the input contains a regex metacharacter (including `.`), a comma, or whitespace, sqwatch fetches jobs for all users and applies the regex locally.
+Use `^ali` for a prefix or `.*ali.*` for a substring.
+
+The pattern `a.smith` also matches `axsmith` because `.` matches any character. To match only `a.smith`, enter `^a\.smith$`.
+Here `\.` matches a literal dot, and `^` and `$` anchor the match to the whole username.
 
 Enter one exact Slurm account in **Account** to restrict the queue to that allocation. For example, `lab.2026` adds `--account lab.2026` to the query even when the Account column is hidden. You can combine this with **Username** or leave **Account** blank to include all accounts.
 
