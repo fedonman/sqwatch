@@ -23,6 +23,7 @@ use sqwatch::{
     dashboard::{Dashboard, FocusWidget},
     views::{fields::JobField, widget_selector::VisibleWidgets},
 };
+use std::{fs, path::PathBuf};
 use support::{calls, with_slurm, with_slurm_env};
 use tokio::runtime::Builder;
 
@@ -104,6 +105,87 @@ fn first_run_queries_the_login_until_the_user_clears_and_saves_it() {
         let restored = Dashboard::new().unwrap();
         assert!(restored.params.user.is_none());
         assert_eq!(restored.table.jobs.len(), 3);
+        assert!(restored.notice.is_empty());
+    });
+}
+
+fn start_with_saved_filters(json: &str) -> Dashboard {
+    let dir = PathBuf::from(std::env::var_os("XDG_CONFIG_HOME").unwrap()).join("sqwatch");
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("filters.json");
+    fs::write(&path, json).unwrap();
+    let dashboard = Dashboard::new().unwrap();
+    assert_eq!(fs::read_to_string(path).unwrap(), json);
+    dashboard
+}
+
+#[test]
+fn invalid_saved_user_regex_warns_about_all_users_and_keeps_name_filter() {
+    with_slurm_env("ok", &[("USER", "bob")], || {
+        let dashboard = start_with_saved_filters(r#"{"user":"[","name_pattern":"^train"}"#);
+        assert!(dashboard.params.user.is_none());
+        assert!(!calls("squeue")[1].iter().any(|arg| arg == "--user"));
+        assert_eq!(dashboard.table.jobs.len(), 1);
+        assert_eq!(dashboard.table.jobs[0].user, "alice");
+        assert!(
+            dashboard
+                .notice
+                .contains("Invalid saved user regex (all users)")
+        );
+    });
+}
+
+#[test]
+fn invalid_saved_name_regex_warns_and_keeps_user_filter() {
+    with_slurm("ok", || {
+        let dashboard = start_with_saved_filters(r#"{"user":"^bob$","name_pattern":"("}"#);
+        assert!(dashboard.params.name_pattern.is_none());
+        assert_eq!(dashboard.table.jobs.len(), 1);
+        assert_eq!(dashboard.table.jobs[0].user, "bob");
+        assert!(
+            dashboard
+                .notice
+                .contains("Invalid saved name regex (all names)")
+        );
+    });
+}
+
+#[test]
+fn unknown_saved_states_warn_and_keep_known_states() {
+    with_slurm("ok", || {
+        let dashboard = start_with_saved_filters(r#"{"statuses":["RUNNIN","PD","BAD","RUNNING"]}"#);
+        assert!(
+            calls("squeue")[1]
+                .windows(2)
+                .any(|args| args == ["--states", "PENDING,RUNNING"])
+        );
+        assert!(dashboard.notice.contains("RUNNIN, BAD"));
+        assert!(dashboard.notice.contains("PENDING, RUNNING"));
+    });
+}
+
+#[test]
+fn invalid_saved_filters_warn_together_on_startup() {
+    with_slurm_env("ok", &[("USER", "bob")], || {
+        let mut dashboard =
+            start_with_saved_filters(r#"{"user":"[","name_pattern":"(","statuses":["RUNNIN"]}"#);
+        assert_eq!(dashboard.table.jobs.len(), 3);
+        assert!(dashboard.params.statuses.is_empty());
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|frame| dashboard.draw(frame)).unwrap();
+        let screen = terminal.backend().to_string();
+        for expected in ["all users", "name regex", "RUNNIN", "all states"] {
+            assert!(screen.contains(expected), "{screen}");
+        }
+    });
+}
+
+#[test]
+fn empty_saved_user_keeps_all_users_without_a_warning() {
+    with_slurm_env("ok", &[("USER", "bob")], || {
+        let dashboard = start_with_saved_filters(r#"{"user":""}"#);
+        assert_eq!(dashboard.table.jobs.len(), 3);
+        assert!(dashboard.notice.is_empty());
     });
 }
 

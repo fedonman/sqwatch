@@ -106,7 +106,7 @@ impl Dashboard {
         let login_user = std::env::var("USER").ok().filter(|s| !s.trim().is_empty());
         let mut params = QueryParams::default();
         match load_filters() {
-            Ok(Some(saved)) => saved.apply_to(&mut params),
+            Ok(Some(saved)) => saved.apply_with_warnings(&mut params, &mut config_errors),
             Ok(None) => {
                 params.user = login_user.as_deref().map(|name| {
                     // Login names such as "a.smith" must match only that account.
@@ -118,19 +118,6 @@ impl Dashboard {
                 });
             }
             Err(e) => config_errors.push(e),
-        }
-
-        // Drop any saved regex that no longer compiles so the runtime filter
-        // path only ever sees valid patterns (validated once, here).
-        if let UserFilter::Regex(p) = params.user_filter()
-            && regex::Regex::new(p).is_err()
-        {
-            params.user = None;
-        }
-        if let Some(p) = &params.name_pattern
-            && regex::Regex::new(p).is_err()
-        {
-            params.name_pattern = None;
         }
 
         // An empty sidebar section is a real answer on some clusters, so a
