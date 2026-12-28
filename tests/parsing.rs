@@ -44,6 +44,25 @@ fn empty_and_na_cells_are_unset() {
 }
 
 #[test]
+fn gpu_keeps_raw_resources_and_recognizes_missing_values() {
+    let fmt = ["%i", "%b", "%j"].join(FIELD_SEP);
+    for (cell, expected) in [
+        ("gres:gpu:4", Some("gres:gpu:4")),
+        (
+            "gres:gpu:a100:2,gres:mps:20",
+            Some("gres:gpu:a100:2,gres:mps:20"),
+        ),
+        ("", None),
+        ("N/A", None),
+        (" (null) ", None),
+    ] {
+        let jobs = decode_squeue_output(&line(&["7", cell, "(null)"]), &fmt);
+        assert_eq!(jobs[0].gres.as_deref(), expected);
+        assert_eq!(jobs[0].name, "(null)");
+    }
+}
+
+#[test]
 fn job_name_containing_pipe_is_not_split() {
     let raw = line(&["9", "step|one|two", "alice"]);
     let jobs = decode_squeue_output(&raw, &["%i", "%j", "%u"].join(FIELD_SEP));

@@ -129,6 +129,10 @@ Press `?` in the app for a short summary. `Esc` on the job table is the only way
 
 ### Column / Sort Configuration
 
+To show GPU requests, press `Ctrl+C`, move left to **Available Columns**, and press `Enter` on **GPU**.
+The column shows the raw per-node resources from `squeue -o %b`, such as `gres:gpu:a100:2`, or `-` when unset.
+SLURM does not support sorting by this field.
+
 | Key | Action |
 |-----|--------|
 | `Up` / `Down` | Navigate within a list |
