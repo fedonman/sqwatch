@@ -1,4 +1,4 @@
-![sqwatch, SLURM Queue Watcher: a rat peering through binoculars over a terminal window of jobs](assets/banner.png)
+![sqwatch, SLURM Queue Watcher: a rat peering through binoculars over a terminal window of jobs](https://raw.githubusercontent.com/fedonman/sqwatch/v0.4.0/assets/banner.png)
 
 # sqwatch - SLURM Queue Watcher
 
@@ -14,7 +14,7 @@ A lightweight terminal UI for watching and managing SLURM job queues in real tim
 Use the [filter sidebar](#filter-sidebar) to narrow the queue by username, job name, account, job ID, state, node, partition, or QoS.
 
 <p align="center">
-  <img src="sqwatch-demo.png" alt="sqwatch dashboard: job table, a following stdout tail, and the submission script" width="900">
+  <img src="https://raw.githubusercontent.com/fedonman/sqwatch/v0.4.0/sqwatch-demo.png" alt="sqwatch dashboard: job table, a following stdout tail, and the submission script" width="900">
 </p>
 
 <p align="center"><sub>Live dashboard with a sample queue: color-coded job table, a following stdout tail, and the submission script pane.</sub></p>

@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The layout guide shows how to enable a hidden widget when five panels are already visible. [PR #161](https://github.com/fedonman/sqwatch/pull/161)
 - The clipboard guide explains terminal and tmux requirements and what a copy notice confirms. [PR #163](https://github.com/fedonman/sqwatch/pull/163)
 - The contributor guide shows how to run formatting and fake Slurm checks on stable Rust. [PR #165](https://github.com/fedonman/sqwatch/pull/165)
+- The packaged README links to the project banner and dashboard demo. [PR #167](https://github.com/fedonman/sqwatch/pull/167)
 
 ### Fixed
 
