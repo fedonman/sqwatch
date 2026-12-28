@@ -6,7 +6,10 @@ use std::{
     str::FromStr,
 };
 
-use crate::backend::{JobState, query::QueryParams};
+use crate::backend::{
+    JobState,
+    query::{QueryParams, UserFilter},
+};
 use crate::views::fields::{JobField, OrderedField, SortDirection};
 use crate::views::widget_selector::{CustomWidgetDef, VisibleWidgets};
 
@@ -39,17 +42,53 @@ impl SavedFilters {
     }
 
     pub fn apply_to(&self, params: &mut QueryParams) {
+        self.apply_with_warnings(params, &mut Vec::new());
+    }
+
+    pub(crate) fn apply_with_warnings(&self, params: &mut QueryParams, warnings: &mut Vec<String>) {
         params.user = self.user.clone();
-        params.statuses = self
-            .statuses
-            .iter()
-            .filter_map(|s| JobState::from_str(s).ok())
-            .filter(|s| *s != JobState::Unknown)
-            .collect();
+        if let UserFilter::Regex(pattern) = params.user_filter()
+            && regex::Regex::new(pattern).is_err()
+        {
+            params.user = None;
+            warnings.push("Invalid saved user regex (all users)".into());
+        }
+        params.name_pattern = self.name_pattern.clone();
+        if let Some(pattern) = &params.name_pattern
+            && regex::Regex::new(pattern).is_err()
+        {
+            params.name_pattern = None;
+            warnings.push("Invalid saved name regex (all names)".into());
+        }
+
+        params.statuses.clear();
+        let mut unknown = Vec::new();
+        for name in &self.statuses {
+            match JobState::from_str(name) {
+                Ok(state) if state != JobState::Unknown => params.statuses.push(state),
+                _ => unknown.push(name.as_str()),
+            }
+        }
+        if !unknown.is_empty() {
+            let active = if params.statuses.is_empty() {
+                "all states".into()
+            } else {
+                params
+                    .statuses
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            warnings.push(format!(
+                "Ignored unknown states {} (using {active})",
+                unknown.join(", ")
+            ));
+        }
+
         params.partitions = self.partitions.clone();
         params.qos = self.qos.clone();
         params.nodes = self.nodes.clone();
-        params.name_pattern = self.name_pattern.clone();
     }
 }
 
