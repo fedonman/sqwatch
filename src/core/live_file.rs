@@ -168,7 +168,12 @@ impl FileObserver {
                                     IncrementalReader::create(tx, rx, p, interval).read_loop()
                                 });
                             }
-                            Err(_) if !p.exists() => self.pending_path = Some(p),
+                            Err(e)
+                                if matches!(e.kind, notify::ErrorKind::PathNotFound)
+                                    || !p.exists() =>
+                            {
+                                self.pending_path = Some(p);
+                            }
                             Err(e) => {
                                 let _ = self.output.send(Err(MonitorError::Watcher(e)));
                             }
