@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Switching jobs or clearing a log pane stops waiting for the old file, even if it appears later. [PR #99](https://github.com/fedonman/sqwatch/pull/99)
 - Log panes reload the new file after a rotation on Linux and macOS, even if it is as large as the old one. [PR #101](https://github.com/fedonman/sqwatch/pull/101)
+- The job table preserves array task suffixes and marks shortened IDs so a clipped value cannot look like a different complete ID. [PR #103](https://github.com/fedonman/sqwatch/pull/103)
 
 ## [0.4.0] - 2026-12-28
 

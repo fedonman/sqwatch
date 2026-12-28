@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use arrays::JobRow;
 use ratatui::{
     Frame,
-    layout::Rect,
+    layout::{Layout, Rect},
     style::{Color, Modifier, Style},
     widgets::{Block, BorderType, Borders, Cell, Paragraph, Row, Table, TableState},
 };
@@ -172,6 +172,40 @@ impl JobTable {
         prev != Some(next)
     }
 
+    fn column_widths(&self, area: Rect, visible: &[JobField]) -> Vec<u16> {
+        // Use the table's normal allocation after borders and the selection marker.
+        let marker = if self.tbl_state.selected().is_some() {
+            3
+        } else {
+            0
+        };
+        let cells = Rect::new(marker, 0, area.width.saturating_sub(2 + marker), 1);
+        let mut widths: Vec<_> = Layout::horizontal(visible.iter().map(JobField::width_hint))
+            .spacing(1)
+            .split(cells)
+            .iter()
+            .map(|column| column.width)
+            .collect();
+        let id = visible.iter().position(|f| *f == JobField::Id);
+        let name = visible.iter().position(|f| *f == JobField::Name);
+        if let (Some(id), Some(name)) = (id, name) {
+            // Borrow at most half of Name so even a long range leaves the
+            // state, duration and other fields at their original widths.
+            let longest = self
+                .rows
+                .iter()
+                .map(|row| row.key(&self.jobs).0.len())
+                .max()
+                .unwrap_or_default();
+            let extra = longest
+                .saturating_sub(usize::from(widths[id]))
+                .min(usize::from(widths[name] / 2)) as u16;
+            widths[id] += extra;
+            widths[name] -= extra;
+        }
+        widths
+    }
+
     pub fn render(
         &mut self,
         frame: &mut Frame,
@@ -221,6 +255,7 @@ impl JobTable {
             .style(Style::default().bg(THEME.header_bg))
             .height(1);
 
+        let widths = self.column_widths(area, visible);
         let marked: HashSet<_> = self.marked.iter().copied().collect();
         let data_rows = self.rows.iter().enumerate().map(|(i, row)| {
             let is_marked = marked.contains(&i);
@@ -246,9 +281,10 @@ impl JobTable {
             let job = &self.jobs[*j];
             let cells: Vec<Cell> = visible
                 .iter()
-                .map(|f| {
+                .zip(&widths)
+                .map(|(f, &width)| {
                     let txt = match f {
-                        JobField::Id => job.job_id.clone(),
+                        JobField::Id => display_id(&job.job_id, usize::from(width)),
                         JobField::ArrayJobId => {
                             job.array_job_id.clone().unwrap_or_else(|| "-".into())
                         }
@@ -295,14 +331,12 @@ impl JobTable {
             Row::new(cells).style(row_style).height(1)
         });
 
-        let widths = visible.iter().map(JobField::width_hint);
-
         let caption = if self.grouped {
             format!("{} rows · Arrays grouped (g)", self.rows.len())
         } else {
             format!("{} Jobs", self.jobs.len())
         };
-        let table = Table::new(data_rows, widths)
+        let table = Table::new(data_rows, widths.iter().copied())
             .header(header)
             .block(
                 Block::default()
@@ -377,6 +411,20 @@ impl JobTable {
     }
 }
 
+fn display_id(id: &str, width: usize) -> String {
+    if width == 0 {
+        return String::new();
+    }
+    let len = id.chars().count();
+    if len <= width {
+        return id.to_owned();
+    }
+    // The final digits distinguish tasks with the same array parent.
+    std::iter::once('…')
+        .chain(id.chars().skip(len - width + 1))
+        .collect()
+}
+
 fn state_color(theme: &Theme, s: JobState) -> Color {
     match s {
         JobState::Pending => theme.pending,
@@ -402,6 +450,82 @@ mod tests {
             job_id: id.into(),
             ..Job::default()
         }
+    }
+
+    #[test]
+    fn default_table_distinguishes_array_tasks_without_changing_targets() {
+        use crate::views::{chrome::build_frame, widget_selector::VisibleWidgets};
+        use ratatui::{Terminal, backend::TestBackend};
+
+        let ids = ["7654321_10", "7654321_100", "7654321_101", "7654321_102"];
+        let mut table = JobTable::new();
+        table.set_jobs(ids.map(job).into());
+        table.mark_all();
+        for width in [80, 120] {
+            let mut terminal = Terminal::new(TestBackend::new(width, 24)).unwrap();
+            terminal
+                .draw(|frame| {
+                    let area = build_frame(frame, &VisibleWidgets::default()).table;
+                    table.render(frame, area, &JobField::defaults(), &[], true);
+                    let buf = frame.buffer_mut();
+                    for (i, id) in ids.iter().enumerate() {
+                        let y = area.y + 2 + i as u16;
+                        let row = (area.x..area.right())
+                            .map(|x| buf[(x, y)].symbol())
+                            .collect::<String>();
+                        assert!(
+                            row.split_whitespace().any(|cell| cell == *id),
+                            "{width}: {row}"
+                        );
+                    }
+                })
+                .unwrap();
+            assert_eq!(table.marked_job_ids(), ids);
+        }
+    }
+
+    #[test]
+    fn clipped_id_keeps_the_task_suffix_and_the_full_focused_target() {
+        use ratatui::{Terminal, backend::TestBackend};
+
+        let id = "7654321_102";
+        let mut table = JobTable::new();
+        table.set_jobs(vec![job(id)]);
+        table.mark_all();
+        let mut terminal = Terminal::new(TestBackend::new(30, 4)).unwrap();
+        terminal
+            .draw(|f| table.render(f, f.area(), &JobField::defaults(), &[], true))
+            .unwrap();
+        let buf = terminal.backend().buffer();
+        let row = (0..30).map(|x| buf[(x, 2)].symbol()).collect::<String>();
+        assert!(row.contains('…') && row.contains("_102 "), "{row}");
+        assert_eq!(table.focused_job().unwrap().job_id, id);
+        assert_eq!(table.cancel_targets().ids, [id]);
+    }
+
+    #[test]
+    fn long_array_range_preserves_the_other_default_fields() {
+        use ratatui::{Terminal, backend::TestBackend};
+
+        let mut table = JobTable::new();
+        table.set_jobs(vec![Job {
+            name: "train".into(),
+            state: JobState::OutOfMemory,
+            time: "123-12:34:56".into(),
+            user: "alice".into(),
+            ..job("7654321_[101-199%10]")
+        }]);
+        let mut terminal = Terminal::new(TestBackend::new(60, 4)).unwrap();
+        terminal
+            .draw(|f| table.render(f, f.area(), &JobField::defaults(), &[], true))
+            .unwrap();
+        let buf = terminal.backend().buffer();
+        let row = (0..60).map(|x| buf[(x, 2)].symbol()).collect::<String>();
+        assert!(row.contains('…') && row.contains("199%10]"), "{row}");
+        assert!(
+            row.contains("train OUT_OF_MEMORY 123-12:34:56 alice"),
+            "{row}"
+        );
     }
 
     #[test]
