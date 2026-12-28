@@ -341,7 +341,10 @@ The config module manages JSON persistence for filters, columns, and layout. The
 ### Prerequisites
 
 - Rust 1.90+ (the minimum supported Rust version)
-- A working SLURM environment for manual testing (or mock the CLI tools)
+- Stable Rust's `rustfmt` and `clippy` components for formatting and linting
+- `cargo-deny` for the license and advisory audit
+
+Automated tests run without SLURM. To test the dashboard manually against a live cluster, run `cargo run` with the [SLURM client utilities](#requirements) on your `PATH`.
 
 ### Building
 
@@ -352,11 +355,26 @@ cargo build
 ### Running checks
 
 ```sh
-cargo fmt --all --check                     # Formatting (requires nightly rustfmt)
+cargo +stable fmt --all --check             # Formatting
 cargo clippy --all-targets -- -D warnings   # Linting
-cargo test                                  # Tests
+cargo test --locked                         # Full test suite
 cargo deny check                            # License and advisory audit
 ```
+
+### Fake SLURM tests
+
+The crates.io package omits `tests/slurm/`, so its test suite is smaller. To run just the fake SLURM tests on Unix, run this command from the root of a source checkout.
+
+```sh
+cargo test --locked --test slurm
+```
+
+Each test runs in a child process with a temporary directory for `HOME` and `XDG_CONFIG_HOME`.
+Its `PATH` contains only `tests/slurm/bin`, where `squeue` reads queue fixtures and `scancel` records calls without cancelling jobs.
+
+To add a case in `tests/slurm/main.rs`, pass a scenario to `with_slurm` from `tests/slurm/support.rs`.
+Use `ok` for the default queue, `arrays` for job arrays, or `fail-all` to make every command fail.
+Use `fail-<program>` to fail one command on every call or `fail-first-<program>` to fail only its first call.
 
 ### Project conventions
 
