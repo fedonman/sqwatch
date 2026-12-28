@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The pending-job guide explains when array priority depends on the start lookup. [PR #157](https://github.com/fedonman/sqwatch/pull/157)
 - The script guide explains when sqwatch reads the command path and what happens if the file is unavailable. [PR #159](https://github.com/fedonman/sqwatch/pull/159)
 - The layout guide shows how to enable a hidden widget when five panels are already visible. [PR #161](https://github.com/fedonman/sqwatch/pull/161)
+- The clipboard guide explains terminal and tmux requirements and what a copy notice confirms. [PR #163](https://github.com/fedonman/sqwatch/pull/163)
 
 ### Fixed
 
