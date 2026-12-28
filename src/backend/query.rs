@@ -10,6 +10,26 @@ use super::JobState;
 /// that contain `|` cannot corrupt column parsing.
 pub const FIELD_SEP: &str = "\u{1f}";
 
+#[derive(Debug, PartialEq)]
+pub(crate) enum UserFilter<'a> {
+    All,
+    Exact(&'a str),
+    Regex(&'a str),
+}
+
+impl<'a> UserFilter<'a> {
+    pub(crate) fn parse(text: &'a str) -> Self {
+        if text.is_empty() {
+            Self::All
+        } else if text.contains(|c: char| r"\.+*?()|[]{}^$,".contains(c) || c.is_whitespace()) {
+            // A backslash can introduce an escape. A comma would give squeue a list.
+            Self::Regex(text)
+        } else {
+            Self::Exact(text)
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct QueryParams {
     pub user: Option<String>,
@@ -39,6 +59,10 @@ impl Default for QueryParams {
 }
 
 impl QueryParams {
+    pub(crate) fn user_filter(&self) -> UserFilter<'_> {
+        UserFilter::parse(self.user.as_deref().unwrap_or_default())
+    }
+
     pub fn columns(&self) -> Vec<&str> {
         self.fmt.split(FIELD_SEP).collect()
     }
@@ -51,8 +75,11 @@ impl QueryParams {
     pub fn build_args(&self) -> Vec<String> {
         let mut args = Vec::new();
 
-        // user filtering is done client-side via regex
         args.push("--all".into());
+        if let UserFilter::Exact(user) = self.user_filter() {
+            args.push("--user".into());
+            args.push(user.into());
+        }
 
         if !self.statuses.is_empty() {
             let joined = self
@@ -223,9 +250,41 @@ mod tests {
     fn build_args_defaults_to_all_states() {
         let args = QueryParams::default().build_args();
         assert!(args.contains(&"--all".to_string()));
+        assert!(!args.iter().any(|arg| arg == "--user"));
         assert!(args.contains(&"--noheader".to_string()));
         let i = args.iter().position(|a| a == "--states").unwrap();
         assert_eq!(args[i + 1], "all");
+    }
+
+    #[test]
+    fn plain_username_is_an_exact_squeue_filter() {
+        let p = QueryParams {
+            user: Some("lab-user_2".into()),
+            ..QueryParams::default()
+        };
+        assert_eq!(p.user_filter(), UserFilter::Exact("lab-user_2"));
+        let args = p.build_args();
+        assert!(args.windows(2).any(|pair| pair == ["--user", "lab-user_2"]));
+    }
+
+    #[test]
+    fn patterns_and_empty_usernames_are_never_passed_to_squeue() {
+        for text in [
+            "", "^al", "bob$", "a.b", r"a\.b", r"bob\d", "a*", "a+", "a?", "(a|b)", "[ab]", "a{2}",
+            "a,b", "a b",
+        ] {
+            let p = QueryParams {
+                user: Some(text.into()),
+                ..QueryParams::default()
+            };
+            let expected = if text.is_empty() {
+                UserFilter::All
+            } else {
+                UserFilter::Regex(text)
+            };
+            assert_eq!(p.user_filter(), expected);
+            assert!(!p.build_args().iter().any(|arg| arg == "--user"), "{text}");
+        }
     }
 
     #[test]

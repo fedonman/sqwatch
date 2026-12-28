@@ -21,7 +21,7 @@ A lightweight terminal UI for watching and managing SLURM job queues in real tim
 ## Features
 
 - **Live queue view.** An auto-refreshing job table with color-coded states (pending, running, failed, completed, suspended, out of memory, and so on). Your selection and cursor position survive each refresh, and jobs are fetched on a background thread so the UI never stalls.
-- **Filtering.** A persistent sidebar filters by user (regex), job name (regex), state, partition, QoS, or node. Partitions, QoS values, and nodes are read from the cluster automatically. Filter settings are saved to disk and restored the next time you launch.
+- **Filtering.** A persistent sidebar filters by user (exact or regex), job name (regex), state, partition, QoS, or node. Partitions, QoS values, and nodes are read from the cluster automatically. Filter settings are saved to disk and restored the next time you launch.
 - **Column configuration.** Choose which `squeue` fields to show, reorder them, and set multi-level sort priorities. Column settings are saved too.
 - **Script inspector.** View the submission script for any job, with syntax highlighting through [`bat`](https://github.com/sharkdp/bat) when it is installed, or plain text with line numbers when it isn't. Scripts load on a background thread.
 - **Log viewer.** Tail stdout and stderr logs in real time. Changes to the files are picked up automatically with the `notify` crate.
@@ -58,7 +58,9 @@ cargo install --path .
 sqwatch
 ```
 
-The UI starts immediately. It detects your username from `$USER` and displays all jobs by default (with `--all --states=all` passed to `squeue`).
+Without saved filters, sqwatch shows your jobs in all states. If `$USER` is missing or empty, it shows all users.
+To see the whole queue from the job table, press `Ctrl+W`, enable **Filters**, close the dialog with `Esc` and use `Shift+Tab` to focus the sidebar.
+Press `Enter` on **Username**, then `Ctrl+U` to clear it and `Ctrl+S` to save.
 
 The table starts with **ID**, **Name**, **State**, **Time** and **User**. Press `Ctrl+C` to add columns such as **Node** or **WorkDir**.
 Without a saved layout, sqwatch opens the script panel and adds stdout on terminals at least 120 columns wide.
@@ -82,6 +84,8 @@ Settings are stored in `~/.config/sqwatch/` (or `$XDG_CONFIG_HOME/sqwatch/`):
 | `settings.json` | Auto-refresh interval in seconds (`refresh_secs`) |
 
 Press `Ctrl+S` inside the filter sidebar, column dialog, or widget selector to persist the current configuration. The refresh interval is saved as soon as you change it.
+
+A saved `filters.json` takes precedence over `$USER`. Omit `user` or set it to `""` to show all users.
 
 ## Keybindings
 
@@ -122,6 +126,10 @@ Press `?` in the app for a short summary. `Esc` on the job table is the only way
 | `End` / `Home` | Jump to the end and follow, or to the top and stop following (log and custom widgets) |
 
 ### Filter Sidebar
+
+An exact username such as `alice` goes directly to `squeue --user alice`.
+Use a regex such as `^ali` for a prefix or `.*ali.*` for a substring. sqwatch matches these patterns locally after fetching jobs for all users.
+**States (all)** includes completed and failed jobs. Check one or more states to restrict the query, or clear the last check to restore `--states all`.
 
 | Key | Action |
 |-----|--------|

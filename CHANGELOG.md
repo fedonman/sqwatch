@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Choose `GPU` in the `Ctrl+C` column picker to see per-node resources such as `gres:gpu:a100:2`. [PR #75](https://github.com/fedonman/sqwatch/pull/75)
 - Add `Limit` and `Left` with `Ctrl+C` to see each job's time limit and time remaining. [PR #76](https://github.com/fedonman/sqwatch/pull/76)
 
+### Changed
+
+- Without saved filters, sqwatch shows your jobs in all states. Exact usernames go to `squeue --user`. Clear and save **Username** in the filter sidebar to see all users. [PR #79](https://github.com/fedonman/sqwatch/pull/79)
+
 ### Fixed
 
 - Selecting all jobs with `Ctrl+A` no longer makes the dashboard pause on every refresh and redraw of a large queue. [PR #70](https://github.com/fedonman/sqwatch/pull/70)
