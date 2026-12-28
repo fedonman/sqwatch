@@ -7,6 +7,7 @@ use ratatui::{
     widgets::{Block, BorderType, Borders, Paragraph},
 };
 use regex::Regex;
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::backend::{JobState, query::QueryParams};
 
@@ -48,6 +49,89 @@ enum Focus {
     SectionItem,
 }
 
+#[derive(Default)]
+struct RegexInput {
+    value: String,
+    /// UTF-8 byte offset of the insertion point.
+    cursor: usize,
+    invalid: bool,
+}
+
+impl RegexInput {
+    fn new(pattern: Option<&str>) -> Self {
+        let value = pattern.unwrap_or_default();
+        Self {
+            value: value.to_owned(),
+            cursor: value.len(),
+            invalid: !value.is_empty() && Regex::new(value).is_err(),
+        }
+    }
+
+    fn edit(&mut self, key: KeyEvent) {
+        let (before, after) = self.value.split_at(self.cursor);
+        let prev = before
+            .grapheme_indices(true)
+            .next_back()
+            .map_or(0, |(i, _)| i);
+        let next = self.cursor + after.graphemes(true).next().map_or(0, str::len);
+        let destination = match key.code {
+            KeyCode::Left => Some(prev),
+            KeyCode::Right => Some(next),
+            KeyCode::Home => Some(0),
+            KeyCode::End => Some(self.value.len()),
+            _ => None,
+        };
+        if let Some(position) = destination {
+            self.cursor = position;
+            return;
+        }
+
+        match (key.modifiers, key.code) {
+            (_, KeyCode::Backspace) => {
+                self.value.replace_range(prev..self.cursor, "");
+                self.cursor = prev;
+            }
+            (_, KeyCode::Delete) => self.value.replace_range(self.cursor..next, ""),
+            (KeyModifiers::CONTROL, KeyCode::Char('u')) => {
+                self.value.clear();
+                self.cursor = 0;
+            }
+            (KeyModifiers::CONTROL, KeyCode::Char('w')) => {
+                let start = before
+                    .trim_end()
+                    .trim_end_matches(|c: char| !c.is_whitespace())
+                    .len();
+                self.value.replace_range(start..self.cursor, "");
+                self.cursor = start;
+            }
+            (KeyModifiers::NONE | KeyModifiers::SHIFT, KeyCode::Char(ch)) => {
+                self.value.insert(self.cursor, ch);
+                self.cursor += ch.len_utf8();
+            }
+            _ => return,
+        }
+        self.invalid = !self.value.is_empty() && Regex::new(&self.value).is_err();
+    }
+
+    /// Keep the character under the cursor (or a blank at the end) in view.
+    fn visible(&self, width: usize) -> (&str, u16) {
+        let (before, after) = self.value.split_at(self.cursor);
+        let current = after.graphemes(true).next().unwrap_or(" ");
+        let available = width.saturating_sub(Span::raw(current).width().max(1));
+        let mut start = self.cursor;
+        let mut x = 0;
+        for (i, grapheme) in before.grapheme_indices(true).rev() {
+            let columns = Span::raw(grapheme).width();
+            if x + columns > available {
+                break;
+            }
+            x += columns;
+            start = i;
+        }
+        (&self.value[start..], x as u16)
+    }
+}
+
 pub struct FilterTree {
     pub open: bool,
     focus: Focus,
@@ -56,11 +140,9 @@ pub struct FilterTree {
     /// Cursor within the current section's item list
     item_idx: usize,
     // Text input state
-    user_input: String,
-    name_input: String,
+    user_input: RegexInput,
+    name_input: RegexInput,
     pub editing: bool,
-    user_ok: Option<bool>,
-    name_ok: Option<bool>,
 }
 
 impl Default for FilterTree {
@@ -76,40 +158,20 @@ impl FilterTree {
             focus: Focus::UserField,
             section_idx: 0,
             item_idx: 0,
-            user_input: String::new(),
-            name_input: String::new(),
+            user_input: RegexInput::default(),
+            name_input: RegexInput::default(),
             editing: false,
-            user_ok: None,
-            name_ok: None,
         }
     }
 
     /// Sync text inputs from params (call when opening sidebar).
     pub fn sync_from_params(&mut self, params: &QueryParams) {
-        self.user_input = params.user.clone().unwrap_or_default();
-        self.name_input = params.name_pattern.clone().unwrap_or_default();
-        self.validate_user();
-        self.validate_name();
+        self.user_input = RegexInput::new(params.user.as_deref());
+        self.name_input = RegexInput::new(params.name_pattern.as_deref());
     }
 
     pub fn is_editing(&self) -> bool {
         self.editing
-    }
-
-    fn validate_user(&mut self) {
-        self.user_ok = if self.user_input.is_empty() {
-            None
-        } else {
-            Some(Regex::new(&self.user_input).is_ok())
-        };
-    }
-
-    fn validate_name(&mut self) {
-        self.name_ok = if self.name_input.is_empty() {
-            None
-        } else {
-            Some(Regex::new(&self.name_input).is_ok())
-        };
     }
 
     fn section_len(
@@ -239,10 +301,7 @@ impl FilterTree {
                 params.nodes.clear();
                 params.user = None;
                 params.name_pattern = None;
-                self.user_input.clear();
-                self.name_input.clear();
-                self.user_ok = None;
-                self.name_ok = None;
+                self.sync_from_params(params);
                 FilterTreeAction::Applied
             }
             _ => FilterTreeAction::Noop,
@@ -250,24 +309,15 @@ impl FilterTree {
     }
 
     fn on_text_input(&mut self, key: KeyEvent, params: &mut QueryParams) -> FilterTreeAction {
+        let (input, pattern) = match self.focus {
+            Focus::UserField => (&mut self.user_input, &mut params.user),
+            Focus::NameField => (&mut self.name_input, &mut params.name_pattern),
+            Focus::SectionItem => return FilterTreeAction::Noop,
+        };
         match key.code {
             KeyCode::Enter => {
-                match self.focus {
-                    Focus::UserField => {
-                        if self.user_input.is_empty() {
-                            params.user = None;
-                        } else if self.user_ok == Some(true) {
-                            params.user = Some(self.user_input.clone());
-                        }
-                    }
-                    Focus::NameField => {
-                        if self.name_input.is_empty() {
-                            params.name_pattern = None;
-                        } else if self.name_ok == Some(true) {
-                            params.name_pattern = Some(self.name_input.clone());
-                        }
-                    }
-                    _ => {}
+                if !input.invalid {
+                    *pattern = (!input.value.is_empty()).then(|| input.value.clone());
                 }
                 self.editing = false;
                 FilterTreeAction::Applied
@@ -277,35 +327,10 @@ impl FilterTree {
                 self.editing = false;
                 FilterTreeAction::Noop
             }
-            KeyCode::Char(ch) => {
-                match self.focus {
-                    Focus::UserField => {
-                        self.user_input.push(ch);
-                        self.validate_user();
-                    }
-                    Focus::NameField => {
-                        self.name_input.push(ch);
-                        self.validate_name();
-                    }
-                    _ => {}
-                }
+            _ => {
+                input.edit(key);
                 FilterTreeAction::Noop
             }
-            KeyCode::Backspace => {
-                match self.focus {
-                    Focus::UserField => {
-                        self.user_input.pop();
-                        self.validate_user();
-                    }
-                    Focus::NameField => {
-                        self.name_input.pop();
-                        self.validate_name();
-                    }
-                    _ => {}
-                }
-                FilterTreeAction::Noop
-            }
-            _ => FilterTreeAction::Noop,
         }
     }
 
@@ -417,7 +442,6 @@ impl FilterTree {
             user_area,
             "Username",
             &self.user_input,
-            self.user_ok,
             focused && self.focus == Focus::UserField,
         );
         self.render_input_block(
@@ -425,7 +449,6 @@ impl FilterTree {
             name_area,
             "Job Name",
             &self.name_input,
-            self.name_ok,
             focused && self.focus == Focus::NameField,
         );
 
@@ -502,22 +525,6 @@ impl FilterTree {
 
         let widget = Paragraph::new(lines).scroll((scroll as u16, 0));
         frame.render_widget(widget, list_area);
-
-        // Show blinking cursor when editing a text field
-        if focused && self.editing {
-            let (input, field_area) = match self.focus {
-                Focus::UserField => (&self.user_input, user_area),
-                Focus::NameField => (&self.name_input, name_area),
-                _ => return,
-            };
-            // Cursor inside the block: 1 for left border + text length
-            let inner_w = field_area.width.saturating_sub(2) as usize;
-            let x = field_area.x + 1 + input.len().min(inner_w) as u16;
-            let y = field_area.y + 1;
-            if x < field_area.x + field_area.width - 1 {
-                frame.set_cursor_position(Position { x, y });
-            }
-        }
     }
 
     fn render_input_block(
@@ -525,18 +532,13 @@ impl FilterTree {
         frame: &mut Frame,
         area: Rect,
         title: &str,
-        value: &str,
-        valid: Option<bool>,
+        input: &RegexInput,
         is_focused: bool,
     ) {
-        let border_color = if is_focused {
-            if valid == Some(false) {
-                INVALID_COLOR
-            } else {
-                ACCENT_SIDEBAR
-            }
-        } else if valid == Some(false) {
+        let border_color = if input.invalid {
             INVALID_COLOR
+        } else if is_focused {
+            ACCENT_SIDEBAR
         } else {
             DIM_BORDER
         };
@@ -549,18 +551,21 @@ impl FilterTree {
 
         let text_color = if is_focused {
             Color::White
-        } else if !value.is_empty() {
+        } else if !input.value.is_empty() {
             INPUT_COLOR
         } else {
             UNCHECKED_COLOR
         };
 
-        let inner_w = area.width.saturating_sub(2) as usize;
-        let display = truncate(value, inner_w);
-
-        let widget = Paragraph::new(display)
-            .style(Style::default().fg(text_color))
-            .block(blk);
+        let inner = blk.inner(area);
+        let widget = if is_focused && self.editing {
+            let (display, x) = input.visible(inner.width.into());
+            frame.set_cursor_position(Position::new(inner.x + x, inner.y));
+            Paragraph::new(display)
+        } else {
+            Paragraph::new(truncate(&input.value, inner.width.into()))
+        };
+        let widget = widget.style(Style::default().fg(text_color)).block(blk);
         frame.render_widget(widget, area);
     }
 
@@ -633,5 +638,121 @@ fn truncate(s: &str, max: usize) -> String {
         truncated
     } else {
         s.chars().take(max).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use KeyCode::*;
+    use ratatui::{Terminal, backend::TestBackend};
+
+    fn press(tree: &mut FilterTree, params: &mut QueryParams, code: KeyCode) -> FilterTreeAction {
+        tree.handle_key(KeyEvent::from(code), params, &[], &[], &[], &[])
+    }
+
+    #[test]
+    fn edit_both_patterns_and_keep_their_cursors_separate() {
+        let mut params = QueryParams {
+            user: Some("Josxé".into()),
+            name_pattern: Some("界test".into()),
+            ..QueryParams::default()
+        };
+        let mut tree = FilterTree::new();
+        tree.sync_from_params(&params);
+        for key in [Enter, Left, Backspace, Enter] {
+            press(&mut tree, &mut params, key);
+        }
+        assert_eq!(params.user.as_deref(), Some("José"));
+        for key in [
+            Down,
+            Enter,
+            Home,
+            Right,
+            Delete,
+            Char('T'),
+            End,
+            Char('$'),
+            Enter,
+        ] {
+            press(&mut tree, &mut params, key);
+        }
+        assert_eq!(params.name_pattern.as_deref(), Some("界Test$"));
+        for key in [Up, Enter, Char('[')] {
+            press(&mut tree, &mut params, key);
+        }
+        assert!(tree.user_input.invalid);
+        assert_eq!(tree.user_input.value, "Jos[é");
+        assert_eq!(press(&mut tree, &mut params, Esc), FilterTreeAction::Noop);
+        assert_eq!(tree.user_input.value, "José");
+        assert!(!tree.user_input.invalid);
+        assert_eq!(tree.user_input.cursor, "José".len());
+    }
+
+    #[test]
+    fn shortcuts_never_insert_letters() {
+        let mut input = RegexInput::new(Some("one café  !"));
+        input.edit(KeyCode::Left.into());
+        for modifier in [
+            KeyModifiers::CONTROL,
+            KeyModifiers::ALT,
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+        ] {
+            input.edit(KeyEvent::new(KeyCode::Char('r'), modifier));
+        }
+        assert_eq!(input.value, "one café  !");
+        input.edit(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
+        assert_eq!(input.value, "one !");
+        input.edit(KeyEvent::new(KeyCode::Char('A'), KeyModifiers::SHIFT));
+        assert_eq!(input.value, "one A!");
+        input.edit(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+        assert!(input.value.is_empty());
+        assert_eq!(input.cursor, 0);
+    }
+
+    #[test]
+    fn movement_and_deletion_stop_at_grapheme_boundaries() {
+        let mut input = RegexInput::new(Some("e\u{301}界"));
+        for key in [Right, Delete, Home, Left, Backspace, Right, Backspace] {
+            input.edit(key.into());
+        }
+        assert_eq!(input.value, "界");
+        input.edit(Delete.into());
+        assert!(input.value.is_empty());
+        assert_eq!(input.cursor, 0);
+    }
+
+    #[test]
+    fn cursor_tracks_display_columns_and_scrolls_with_long_patterns() {
+        let mut params = QueryParams {
+            user: Some("José".into()),
+            name_pattern: Some("abcdef界x".into()),
+            ..QueryParams::default()
+        };
+        let mut tree = FilterTree::new();
+        tree.sync_from_params(&params);
+        // The sidebar and field borders leave six columns for text.
+        let mut terminal = Terminal::new(TestBackend::new(10, 10)).unwrap();
+        let mut draw = |key| {
+            press(&mut tree, &mut params, key);
+            let frame = terminal
+                .draw(|frame| {
+                    tree.render(frame, frame.area(), true, &params, &[], &[], &[], &[]);
+                })
+                .unwrap();
+            let y = if tree.focus == Focus::UserField { 2 } else { 5 };
+            let row = (2..8)
+                .map(|x| frame.buffer[(x, y)].symbol())
+                .collect::<String>();
+            let pos = terminal.get_cursor_position().unwrap();
+            (pos, row)
+        };
+        assert_eq!(draw(Enter), (Position::new(6, 2), "José  ".into()));
+        draw(Enter);
+        draw(Down);
+        assert_eq!(draw(Enter), (Position::new(7, 5), "ef界 x ".into()));
+        assert_eq!(draw(Left), (Position::new(7, 5), "def界 x".into()));
+        assert_eq!(draw(Left), (Position::new(6, 5), "cdef界 ".into()));
+        assert_eq!(draw(Home), (Position::new(2, 5), "abcdef".into()));
     }
 }

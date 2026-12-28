@@ -12,8 +12,12 @@ use sqwatch::{
         },
         query::{QueryParams, fetch_jobs},
     },
-    core::input::Signal,
-    dashboard::Dashboard,
+    core::{
+        config::{save_filters, save_layout},
+        input::Signal,
+    },
+    dashboard::{Dashboard, FocusWidget},
+    views::widget_selector::VisibleWidgets,
 };
 use support::{calls, with_slurm};
 use tokio::runtime::Builder;
@@ -118,6 +122,34 @@ fn press(dashboard: &mut Dashboard, key: KeyEvent) -> String {
         .iter()
         .map(|cell| cell.symbol())
         .collect()
+}
+
+#[test]
+fn ctrl_w_edits_a_saved_filter_only_while_typing() {
+    with_slurm("ok", || {
+        save_layout(&VisibleWidgets {
+            filters: true,
+            ..VisibleWidgets::default()
+        })
+        .unwrap();
+        save_filters(&QueryParams {
+            user: Some("alice bob".into()),
+            ..QueryParams::default()
+        })
+        .unwrap();
+        let mut dashboard = Dashboard::new().unwrap();
+        dashboard.focus = FocusWidget::Sidebar;
+        let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+        let ctrl_w = KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL);
+        press(&mut dashboard, enter);
+        press(&mut dashboard, ctrl_w);
+        assert!(!dashboard.widget_sel.visible);
+        assert_eq!(dashboard.params.user.as_deref(), Some("alice bob"));
+        press(&mut dashboard, enter);
+        assert_eq!(dashboard.params.user.as_deref(), Some("alice "));
+        press(&mut dashboard, ctrl_w);
+        assert!(dashboard.widget_sel.visible);
+    });
 }
 
 #[test]

@@ -85,7 +85,7 @@ Press `?` in the app for a short summary. `Esc` on the job table is the only way
 |-----|--------|
 | `Tab` | Cycle focus to next visible widget |
 | `Shift+Tab` | Cycle focus to previous visible widget |
-| `Ctrl+W` | Open widget selector (toggle panel visibility) |
+| `Ctrl+W` | Open widget selector unless editing a filter |
 | `+` / `-` | Lengthen or shorten the auto-refresh interval by one second (1 to 60 s) |
 | `?` | Show the keybinding help; any key closes it |
 | `Esc` | Return focus to table, or quit if already on table |
@@ -119,8 +119,12 @@ Press `?` in the app for a short summary. `Esc` on the job table is the only way
 | `Up` / `Down` | Navigate between fields and filter sections |
 | `Enter` | Edit text field or toggle checkbox |
 | `Space` | Toggle checkbox item |
+| `Left` / `Right` (while editing) | Move the cursor one character |
+| `Home` / `End` (while editing) | Jump to the start or end of the field |
+| `Backspace` / `Delete` (while editing) | Remove the character before or under the cursor |
+| `Ctrl+U` / `Ctrl+W` (while editing) | Clear the field or delete the previous word |
 | `Enter` / `Esc` (while editing) | Apply the pattern, or discard the edit |
-| `Ctrl+R` | Clear all filters |
+| `Ctrl+R` (outside editing) | Clear all filters |
 | `Ctrl+S` | Save filter settings to disk |
 
 ### Column / Sort Configuration
