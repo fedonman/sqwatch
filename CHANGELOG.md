@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The filter sidebar can restrict jobs to a Slurm account and save the selection. [PR #139](https://github.com/fedonman/sqwatch/pull/139)
+- The job detail popup can refresh the selected job’s cached snapshot on demand. [PR #141](https://github.com/fedonman/sqwatch/pull/141)
 
 ### Fixed
 

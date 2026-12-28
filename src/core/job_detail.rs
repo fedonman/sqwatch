@@ -75,7 +75,10 @@ const RETRY_AFTER: Duration = Duration::from_secs(10);
 /// A finished lookup. Failures are cached too, so a job `scontrol` no longer
 /// knows is not looked up again on every frame.
 enum Lookup {
-    Found(JobDetail),
+    Found {
+        detail: JobDetail,
+        refresh_failed: bool,
+    },
     Failed(Instant),
 }
 
@@ -128,10 +131,15 @@ impl JobDetailResolver {
     /// if the last lookup failed less than `RETRY_AFTER` ago.
     pub fn request(&mut self, job_id: &str) {
         match self.cache.get(job_id) {
-            Some(Lookup::Found(_)) => return,
+            Some(Lookup::Found { .. }) => return,
             Some(Lookup::Failed(at)) if at.elapsed() < RETRY_AFTER => return,
             _ => {}
         }
+        self.refresh(job_id);
+    }
+
+    /// Bypass the cache and failure backoff, sharing any lookup already in flight.
+    pub fn refresh(&mut self, job_id: &str) {
         if self.is_pending(job_id) {
             return;
         }
@@ -149,9 +157,30 @@ impl JobDetailResolver {
             if self.is_pending(&job_id) {
                 self.pending = None;
             }
-            let lookup = detail.map_or_else(|| Lookup::Failed(Instant::now()), Lookup::Found);
+            let lookup = if let Some(detail) = detail.filter(|d| !d.all.is_empty()) {
+                Lookup::Found {
+                    detail,
+                    refresh_failed: false,
+                }
+            } else if let Some(Lookup::Found { refresh_failed, .. }) = self.cache.get_mut(&job_id) {
+                // Keep the last snapshot for the popup and the log/script panes.
+                *refresh_failed = true;
+                continue;
+            } else {
+                Lookup::Failed(Instant::now())
+            };
             self.cache_put(job_id, lookup);
         }
+    }
+
+    pub(crate) fn refresh_failed(&self, job_id: &str) -> bool {
+        matches!(
+            self.cache.get(job_id),
+            Some(Lookup::Found {
+                refresh_failed: true,
+                ..
+            })
+        )
     }
 
     /// Get a cached detail, marking it most-recently-used.
@@ -159,7 +188,7 @@ impl JobDetailResolver {
         if self.cache.contains_key(job_id) {
             self.touch(job_id);
             match self.cache.get(job_id) {
-                Some(Lookup::Found(detail)) => Some(detail),
+                Some(Lookup::Found { detail, .. }) => Some(detail),
                 _ => None,
             }
         } else {
@@ -202,20 +231,24 @@ mod tests {
         atomic::{AtomicUsize, Ordering},
     };
 
-    /// A resolver whose lookups return `result`, and a count of the lookups.
-    fn resolver(result: Option<JobDetail>) -> (JobDetailResolver, Arc<AtomicUsize>) {
+    /// A fake responder indexed by lookup number, and a count of the lookups.
+    fn resolver(
+        result: impl Fn(usize) -> Option<JobDetail> + Send + 'static,
+    ) -> (JobDetailResolver, Arc<AtomicUsize>) {
         let calls = Arc::new(AtomicUsize::new(0));
         let counter = Arc::clone(&calls);
-        let resolver = JobDetailResolver::with_lookup(move |_| {
-            counter.fetch_add(1, Ordering::SeqCst);
-            result.clone()
-        });
+        let resolver =
+            JobDetailResolver::with_lookup(move |_| result(counter.fetch_add(1, Ordering::SeqCst)));
         (resolver, calls)
     }
 
     /// Request `job_id` and wait for any lookup it started to finish.
     fn request_and_wait(resolver: &mut JobDetailResolver, job_id: &str) {
         resolver.request(job_id);
+        wait_for_lookup(resolver, job_id);
+    }
+
+    fn wait_for_lookup(resolver: &mut JobDetailResolver, job_id: &str) {
         let deadline = Instant::now() + Duration::from_secs(5);
         while resolver.pending.is_some() && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(1));
@@ -228,19 +261,19 @@ mod tests {
         );
     }
 
-    fn detail() -> JobDetail {
+    fn detail(state: &str) -> JobDetail {
         JobDetail {
             stdout_file: Some("/work/slurm-1.out".into()),
             stderr_file: None,
             command: None,
             work_dir: None,
-            all: HashMap::new(),
+            all: HashMap::from([("JobState".into(), state.into())]),
         }
     }
 
     #[test]
     fn a_found_detail_is_looked_up_once() {
-        let (mut resolver, calls) = resolver(Some(detail()));
+        let (mut resolver, calls) = resolver(|_| Some(detail("RUNNING")));
         for _ in 0..20 {
             request_and_wait(&mut resolver, "1");
         }
@@ -249,18 +282,62 @@ mod tests {
     }
 
     #[test]
+    fn reopening_reuses_the_snapshot_and_repeated_refreshes_share_one_lookup() {
+        let (mut resolver, calls) =
+            resolver(|n| Some(detail(if n == 0 { "PENDING" } else { "RUNNING" })));
+        request_and_wait(&mut resolver, "1");
+        request_and_wait(&mut resolver, "1");
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(resolver.get_cached("1").unwrap().all["JobState"], "PENDING");
+
+        for _ in 0..20 {
+            resolver.refresh("1");
+        }
+        assert!(resolver.is_pending("1"));
+        assert_eq!(resolver.get_cached("1").unwrap().all["JobState"], "PENDING");
+        wait_for_lookup(&mut resolver, "1");
+        request_and_wait(&mut resolver, "1");
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert_eq!(resolver.get_cached("1").unwrap().all["JobState"], "RUNNING");
+    }
+
+    #[test]
+    fn a_failed_refresh_preserves_the_snapshot_until_a_successful_retry() {
+        let (mut resolver, calls) = resolver(|n| match n {
+            0 => Some(detail("PENDING")),
+            1 => None,
+            _ => Some(detail("RUNNING")),
+        });
+        request_and_wait(&mut resolver, "1");
+        resolver.refresh("1");
+        wait_for_lookup(&mut resolver, "1");
+        request_and_wait(&mut resolver, "1");
+        assert!(resolver.refresh_failed("1"));
+        assert_eq!(resolver.get_cached("1").unwrap().all["JobState"], "PENDING");
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+        resolver.refresh("1");
+        wait_for_lookup(&mut resolver, "1");
+        assert!(!resolver.refresh_failed("1"));
+        assert_eq!(resolver.get_cached("1").unwrap().all["JobState"], "RUNNING");
+    }
+
+    #[test]
     fn a_failed_lookup_is_not_repeated_on_every_request() {
-        let (mut resolver, calls) = resolver(None);
+        let (mut resolver, calls) = resolver(|_| None);
         for _ in 0..20 {
             request_and_wait(&mut resolver, "1");
         }
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         assert!(resolver.get_cached("1").is_none());
+        resolver.refresh("1");
+        wait_for_lookup(&mut resolver, "1");
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
     }
 
     #[test]
     fn a_failed_lookup_is_tried_again_after_a_while() {
-        let (mut resolver, calls) = resolver(None);
+        let (mut resolver, calls) = resolver(|_| None);
         request_and_wait(&mut resolver, "1");
 
         let long_ago = Instant::now().checked_sub(RETRY_AFTER).unwrap();

@@ -1,8 +1,20 @@
 #!/bin/sh
 . "${0%/*}/common.sh"
 if [ "$3" = 1002 ]; then
+    if [ "$SQWATCH_SLURM_SCENARIO" = job-starts ]; then
+        if [ -f "$log.pending" ]; then
+            echo "JobId=1002 JobName=preprocess JobState=RUNNING Reason=None"
+            exit 0
+        fi
+        : > "$log.pending"
+    fi
     IFS= read -r line < "${0%/*}/../../fixtures/scontrol_pending.txt"
     printf '%s\n' "$line"
     exit 0
 fi
+case "$3" in
+    12345_7|'12345_[8-5000%10]')
+        echo "JobId=$3 JobName=train JobState=PENDING"
+        exit 0 ;;
+esac
 echo "JobId=$3 JobName=train_model JobState=RUNNING WorkDir=$HOME Command=$HOME/run.sh StdOut=$HOME/train.out StdErr=$HOME/train.err"
