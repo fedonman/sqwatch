@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Press `i` in the job table to copy full IDs for marked jobs or the focused row. [PR #143](https://github.com/fedonman/sqwatch/pull/143)
 - The filter sidebar accepts a job ID pattern that runs before array grouping. [PR #145](https://github.com/fedonman/sqwatch/pull/145)
 - The table and state filter recognize CONFIGURING, STAGE_OUT, DEADLINE and REQUEUED jobs. [PR #147](https://github.com/fedonman/sqwatch/pull/147)
+- The Slurm test fixture applies state, partition and QoS filters to queue rows. [PR #149](https://github.com/fedonman/sqwatch/pull/149)
 
 ### Fixed
 

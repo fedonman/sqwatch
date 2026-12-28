@@ -19,22 +19,35 @@ fi
 
 # Dashboard and QueryParams request the same fixture in different orders.
 user=
+states=all
+partitions=
+qos=
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --user) user=$2; shift ;;
+        --states) states=$2; shift ;;
+        --partition) partitions=$2; shift ;;
+        --qos) qos=$2; shift ;;
         --format) fmt=$2; shift ;;
     esac
     shift
 done
 fixture=squeue_default
 if [ "$SQWATCH_SLURM_SCENARIO" = arrays ]; then fixture=squeue_arrays; fi
-PATH=/usr/bin:/bin awk -F'|' -v fmt="$fmt" -v user="$user" '
+PATH=/usr/bin:/bin awk -F'|' -v fmt="$fmt" -v user="$user" \
+    -v states="$states" -v partitions="$partitions" -v qos="$qos" '
+    function selected(list, value) {
+        return list == "" || index("," list ",", "," value ",") > 0
+    }
     BEGIN {
         split("%i %j %u %T %M %N %C %m %P %q %F %K", columns, " ")
         for (i in columns) field[columns[i]] = i
         n = split(fmt, requested, "\037")
     }
-    user == "" || $3 == user {
+    user != "" && $3 != user { next }
+    states != "all" && !selected(states, $4) { next }
+    !selected(partitions, $9) || !selected(qos, $10) { next }
+    {
         for (i = 1; i <= n; i++) {
             col = field[requested[i]]
             printf "%s%s", (col ? $col : "N/A"), (i == n ? "\n" : "\037")
