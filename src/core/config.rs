@@ -594,6 +594,26 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), r#"{"refresh_secs": 7}"#);
     }
 
+    #[test]
+    fn state_filters_round_trip_with_full_slurm_names() {
+        use crate::backend::query::decode_squeue_output;
+
+        let states = ["CONFIGURING", "STAGE_OUT", "DEADLINE", "REQUEUED"];
+        let jobs = decode_squeue_output(&states.join("\n"), "%T");
+        let params = QueryParams {
+            statuses: jobs.iter().map(|job| job.state).collect(),
+            ..QueryParams::default()
+        };
+        let saved = SavedFilters::from_params(&params);
+        assert_eq!(saved.statuses, states);
+
+        let json = serde_json::to_string(&saved).unwrap();
+        let loaded: SavedFilters = serde_json::from_str(&json).unwrap();
+        let mut restored = QueryParams::default();
+        loaded.apply_to(&mut restored);
+        assert_eq!(restored.statuses, params.statuses);
+    }
+
     fn parse_columns(json: &str) -> (Option<ColumnLayout>, Vec<String>) {
         serde_json::from_str::<SavedColumns>(json)
             .unwrap()
