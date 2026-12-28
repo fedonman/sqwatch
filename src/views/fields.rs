@@ -26,6 +26,8 @@ pub enum JobField {
     CPUs,
     Gres,
     Time,
+    TimeLimit,
+    TimeLeft,
     Memory,
     Account,
     Priority,
@@ -50,6 +52,8 @@ impl JobField {
             JobField::CPUs => "CPUs",
             JobField::Gres => "GPU",
             JobField::Time => "Time",
+            JobField::TimeLimit => "Limit",
+            JobField::TimeLeft => "Left",
             JobField::Memory => "Memory",
             JobField::Account => "Account",
             JobField::Priority => "Priority",
@@ -74,6 +78,8 @@ impl JobField {
             JobField::CPUs => "%C",
             JobField::Gres => "%b",
             JobField::Time => "%M",
+            JobField::TimeLimit => "%l",
+            JobField::TimeLeft => "%L",
             JobField::Memory => "%m",
             JobField::Account => "%a",
             JobField::Priority => "%Q",
@@ -103,6 +109,7 @@ impl JobField {
             JobField::CPUs => Constraint::Percentage(4),
             JobField::Gres => Constraint::Min(16),
             JobField::Time => Constraint::Percentage(7),
+            JobField::TimeLimit | JobField::TimeLeft => Constraint::Min(12),
             JobField::Memory => Constraint::Percentage(6),
             JobField::Account => Constraint::Percentage(7),
             JobField::Priority => Constraint::Percentage(6),
@@ -127,6 +134,8 @@ impl JobField {
             JobField::CPUs,
             JobField::Gres,
             JobField::Time,
+            JobField::TimeLimit,
+            JobField::TimeLeft,
             JobField::Memory,
             JobField::Account,
             JobField::Priority,
@@ -659,6 +668,16 @@ pub enum FieldAction {
 mod tests {
     use super::*;
     use crossterm::event::KeyCode;
+
+    #[test]
+    fn limit_and_left_are_optional_sortable_columns() {
+        let picker = FieldSelector::new(JobField::defaults(), vec![]);
+        for (field, code) in [(JobField::TimeLimit, "%l"), (JobField::TimeLeft, "%L")] {
+            assert!(picker.pool.contains(&field));
+            assert_eq!(field.format_code(), code);
+            assert!(field.is_sortable());
+        }
+    }
 
     #[test]
     fn gpu_can_be_added_to_the_table_but_not_to_the_sort_order() {

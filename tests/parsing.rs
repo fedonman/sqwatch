@@ -63,6 +63,17 @@ fn gpu_keeps_raw_resources_and_recognizes_missing_values() {
 }
 
 #[test]
+fn time_placeholders_only_clear_the_limit_and_time_left() {
+    let fmt = ["%i", "%l", "%L", "%j"].join(FIELD_SEP);
+    for cell in [" UNLIMITED ", "INVALID", "NOT_SET"] {
+        let jobs = decode_squeue_output(&line(&["7", cell, cell, cell]), &fmt);
+        assert_eq!(jobs[0].time_limit, None, "{cell}");
+        assert_eq!(jobs[0].time_left, None, "{cell}");
+        assert_eq!(jobs[0].name, cell.trim());
+    }
+}
+
+#[test]
 fn job_name_containing_pipe_is_not_split() {
     let raw = line(&["9", "step|one|two", "alice"]);
     let jobs = decode_squeue_output(&raw, &["%i", "%j", "%u"].join(FIELD_SEP));

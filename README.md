@@ -133,6 +133,10 @@ To show GPU requests, press `Ctrl+C`, move left to **Available Columns**, and pr
 The column shows the raw per-node resources from `squeue -o %b`, such as `gres:gpu:a100:2`, or `-` when unset.
 SLURM does not support sorting by this field.
 
+**Time** shows elapsed time. To see the time limit (`%l`) and time remaining (`%L`), add **Limit** and **Left** from **Available Columns**.
+Both are optional so the default table stays the same width.
+Each shows `-` when the value is missing, unlimited or invalid.
+
 | Key | Action |
 |-----|--------|
 | `Up` / `Down` | Navigate within a list |
