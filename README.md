@@ -4,7 +4,7 @@
 
 [![crates.io](https://img.shields.io/crates/v/sqwatch.svg)](https://crates.io/crates/sqwatch)
 [![CI](https://github.com/fedonman/sqwatch/actions/workflows/ci.yml/badge.svg)](https://github.com/fedonman/sqwatch/actions/workflows/ci.yml)
-[![MSRV](https://img.shields.io/crates/msrv/sqwatch.svg)](https://github.com/fedonman/sqwatch#requirements)
+[![MSRV](https://img.shields.io/crates/msrv/sqwatch.svg)](https://github.com/fedonman/sqwatch#build-from-source)
 [![License](https://img.shields.io/crates/l/sqwatch.svg)](LICENSE)
 [![Built With Ratatui](https://ratatui.rs/built-with-ratatui/badge.svg)](https://ratatui.rs/)
 
@@ -33,18 +33,49 @@ A lightweight terminal UI for watching and managing SLURM job queues in real tim
 ## Requirements
 
 - **SLURM client utilities.** `squeue`, `scontrol`, `sinfo`, `scancel`, and `sacctmgr` must be on your `PATH`.
-- **Rust 1.90 or newer**, needed only if you build from source.
 - **Optional:** [`bat`](https://github.com/sharkdp/bat) for syntax-highlighted script viewing.
 
 ## Installation
 
-From [crates.io](https://crates.io/crates/sqwatch):
+### Prebuilt binaries
+
+Choose a [GitHub Release](https://github.com/fedonman/sqwatch/releases) with a `SHA256SUMS` file.
+Releases through v0.3.0 have no prebuilt binaries. The Linux binaries use static musl and work on login nodes with older glibc.
+
+Run `uname -sm` on the machine where you'll run sqwatch to choose the target.
+
+| `uname -sm` | Target |
+|---|---|
+| `Linux x86_64` | `x86_64-unknown-linux-musl` |
+| `Linux aarch64` | `aarch64-unknown-linux-musl` |
+| `Darwin x86_64` | `x86_64-apple-darwin` |
+| `Darwin arm64` | `aarch64-apple-darwin` |
+
+In an empty directory, replace `X.Y.Z` with the release version without the leading `v` and set `target` from the table.
+
+```sh
+version=X.Y.Z
+target=x86_64-unknown-linux-musl
+base="https://github.com/fedonman/sqwatch/releases/download/v$version"
+archive="sqwatch-$version-$target.tar.gz"
+curl -fL --fail-early --remote-name-all "$base/$archive" "$base/SHA256SUMS" &&
+  grep -F "  $archive" SHA256SUMS | shasum -a 256 -c - &&
+  mkdir -p "$HOME/.local/bin" &&
+  tar -xzf "$archive" -C "$HOME/.local/bin" sqwatch
+```
+
+If your system lacks `shasum`, use `sha256sum -c -` in place of `shasum -a 256 -c -`.
+Add `$HOME/.local/bin` to your `PATH` and run `sqwatch --version` to check the installation.
+
+### Build from source
+
+Building requires **Rust 1.90 or newer**. To install from [crates.io](https://crates.io/crates/sqwatch), run
 
 ```sh
 cargo install sqwatch
 ```
 
-From source:
+To build the latest code from GitHub, run
 
 ```sh
 git clone https://github.com/fedonman/sqwatch.git
