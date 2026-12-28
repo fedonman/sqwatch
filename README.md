@@ -256,23 +256,21 @@ Each shows `-` when the value is missing, unlimited or invalid.
 
 ## Architecture
 
-The project is organized into four modules:
-
 ```
 src/
-├── main.rs                # Entry point: terminal setup and teardown
-├── dashboard.rs           # Central orchestrator: event loop, state, rendering
+├── main.rs                # Terminal setup and teardown
+├── dashboard.rs           # Synchronous UI loop and multithreaded Tokio runtime
 ├── backend/
 │   ├── mod.rs             # Job and JobState data types
-│   ├── commands.rs        # Async wrappers around SLURM CLI tools
+│   ├── commands.rs        # Async and synchronous SLURM command runners
 │   ├── pending.rs         # Start estimates and weighted priority factors
-│   └── query.rs           # squeue invocation and output parsing
+│   └── query.rs           # squeue format and row parsing with FIELD_SEP
 ├── core/
 │   ├── mod.rs
-│   ├── input.rs           # Keyboard/mouse/timer event loop (crossbeam channels)
+│   ├── input.rs           # Input thread sending events via std::sync::mpsc
 │   ├── config.rs          # Filter, column, and layout persistence (JSON, XDG paths)
-│   ├── job_fetcher.rs     # Background thread for periodic squeue refreshes
-│   ├── job_detail.rs      # Background scontrol cache and pending job lookups
+│   ├── job_fetcher.rs     # squeue refresh thread with its own Tokio runtime
+│   ├── job_detail.rs      # Synchronous scontrol worker, cache and pending job lookups
 │   └── live_file.rs       # File watcher for live log tailing (notify crate)
 └── views/
     ├── mod.rs
@@ -288,11 +286,22 @@ src/
     └── theme.rs            # Dashboard palette and NO_COLOR detection
 ```
 
-**Dashboard** is the central hub. It owns all view components, the query parameters, the tokio runtime for async SLURM commands, and the input event channel. The main loop is: receive input signal → dispatch to the appropriate handler → redraw.
+**Dashboard** owns the views and query parameters. Its main loop draws a frame, then processes input.
+The dashboard uses its multithreaded Tokio runtime for startup probes, the initial queue fetch, cancellations and pending job lookups (`squeue --start` and `sprio`).
 
-**Backend** wraps all SLURM interactions. Commands are executed asynchronously via `async-process` and dispatched through a shared tokio runtime. The query module builds `squeue` invocations with dynamic format strings and parses the pipe-delimited output.
+**Backend** runs asynchronous SLURM commands with `async-process`. The `squeue --version` check and `scontrol show job` run synchronously with `std::process::Command`.
 
-**Core** handles cross-cutting concerns: the input loop runs on a dedicated thread, multiplexing keyboard, mouse, resize, and timer events into a single `crossbeam` channel. Background workers (`job_fetcher` and `job_detail`) run SLURM queries off the main thread, communicating results back via crossbeam channels polled on timer ticks. The config module manages JSON persistence for filters, columns, and layout. The live file watcher uses `notify` to detect log file changes for real-time tailing.
+For queue fetches, `query.rs` joins the `squeue --format` codes with `FIELD_SEP` (ASCII unit separator, `\x1f`) and splits each output row on the same character.
+Use `FIELD_SEP` in decoder tests. The test shim in `tests/slurm/bin/squeue` reads queue fixtures separated by `|` and emits the requested fields in order, separated by `FIELD_SEP`.
+
+**Core** handles input and queue updates on separate threads.
+
+- `InputLoop` sends keyboard, mouse, resize and timer events to the dashboard over `std::sync::mpsc`.
+- `JobFetcher` runs subsequent `squeue` refreshes on its own thread with a current-thread Tokio runtime.
+- `JobDetailResolver` runs `scontrol show job` synchronously on another thread and caches the results.
+
+Both query workers use `crossbeam` channels for requests and results. On timer ticks, `Dashboard::on_timer` polls both workers and any pending job lookups.
+The config module manages JSON persistence for filters, columns, and layout. The live file watcher uses `notify` to detect log file changes for real-time tailing.
 
 **Views** are pure rendering components. Each one receives a `Frame` and `Rect` from ratatui and draws itself. The filter sidebar is a persistent side panel, while overlays (column config, widget selector) are rendered on top of the main layout via popup regions.
 
@@ -322,7 +331,7 @@ cargo deny check                            # License and advisory audit
 
 - **Edition 2024.** Uses let-chains and other recent Rust features.
 - **No `unsafe`.** The codebase is entirely safe Rust.
-- **Async for SLURM commands only.** The TUI event loop is synchronous. Async is used only to keep the SLURM CLI calls from blocking, through `async-process` and tokio. Background workers talk to the dashboard over crossbeam channels rather than async.
+- **Keep the UI loop synchronous.** Submit queue refreshes and job detail requests to the workers and poll for results without blocking.
 - **`color-eyre`** for error handling. A `Result<()>` flows from `main()` down through the dashboard.
 
 ## Contributing
