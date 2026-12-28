@@ -120,7 +120,9 @@ A saved `filters.json` takes precedence over `$USER`. Omit `user` or set it to `
 
 ## Keybindings
 
-Press `?` in the app for a short summary. `Esc` on the job table is the only way to quit: there is no `q`, and `Ctrl+C` does not quit.
+Press `?` for help. Scroll with `Up` / `Down` or `PageUp` / `PageDown`, and jump to the top or bottom with `Home` / `End`. Any other key, including `Esc` or `?`, closes help.
+
+Press `Esc` on the job table to quit. Neither `q` nor `Ctrl+C` quits the app.
 
 ### Global
 
@@ -131,7 +133,7 @@ Press `?` in the app for a short summary. `Esc` on the job table is the only way
 | `Ctrl+W` | Open widget selector unless editing a filter |
 | `[` / `]` | Narrow or widen the job table by five percentage points. Press `Ctrl+W`, then `Ctrl+S` to save the split. |
 | `+` / `-` | Lengthen or shorten the auto-refresh interval by one second (1 to 60 s) |
-| `?` | Show the keybinding help; any key closes it |
+| `?` | Open or close keybinding help |
 | `Esc` | Return focus to table, or quit if already on table |
 
 ### Job Table
