@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Removing a custom widget keeps each remaining pane connected to its own file. [PR #107](https://github.com/fedonman/sqwatch/pull/107)
 - Custom widgets keep the existing log when switching between jobs that use the same file. [PR #109](https://github.com/fedonman/sqwatch/pull/109)
 - Scrolling a script reaches the last wrapped line and stops before the pane goes blank, including after a resize. [PR #111](https://github.com/fedonman/sqwatch/pull/111)
+- Removing a sorted column and immediately reordering the sort list no longer crashes the column dialog. [PR #113](https://github.com/fedonman/sqwatch/pull/113)
 
 ## [0.4.0] - 2026-12-28
 

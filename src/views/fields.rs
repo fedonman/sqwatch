@@ -528,6 +528,7 @@ impl FieldSelector {
                     let removed = self.active.remove(cur);
                     self.pool.push(removed);
                     self.sort_list.retain(|of| of.field != removed);
+                    self.clamp_sort_selection();
 
                     if self.active.is_empty() {
                         self.active_state.select(None);
@@ -587,15 +588,19 @@ impl FieldSelector {
                     && cur < self.sort_list.len()
                 {
                     self.sort_list.remove(cur);
-                    if self.sort_list.is_empty() {
-                        self.sort_state.select(None);
-                    } else if cur >= self.sort_list.len() {
-                        self.sort_state.select(Some(self.sort_list.len() - 1));
-                    }
+                    self.clamp_sort_selection();
                 }
                 FieldAction::Confirm
             }
             _ => FieldAction::Noop,
+        }
+    }
+
+    fn clamp_sort_selection(&mut self) {
+        if let Some(cur) = self.sort_state.selected()
+            && cur >= self.sort_list.len()
+        {
+            self.sort_state.select(self.sort_list.len().checked_sub(1));
         }
     }
 
@@ -655,7 +660,42 @@ pub enum FieldAction {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crossterm::event::KeyCode;
+    use crossterm::event::{KeyCode, KeyEvent};
+
+    #[test]
+    fn removing_a_sorted_column_clamps_the_sort_cursor_before_repaint() {
+        let id = OrderedField {
+            field: JobField::Id,
+            direction: SortDirection::Asc,
+        };
+        let mut picker = FieldSelector::new(JobField::defaults(), vec![id]);
+        for key in [KeyCode::Down, KeyCode::Enter, KeyCode::Delete] {
+            picker.handle_key(key.into());
+        }
+        assert_eq!(picker.sort_state.selected(), Some(0));
+
+        picker.handle_key(KeyCode::Right.into());
+        assert!(matches!(
+            picker.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT)),
+            FieldAction::Noop
+        ));
+        assert_eq!(picker.sort_list, vec![id]);
+    }
+
+    #[test]
+    fn removing_the_only_sorted_column_clears_the_sort_cursor() {
+        let mut picker = FieldSelector::new(JobField::defaults(), vec![]);
+        picker.handle_key(KeyCode::Enter.into());
+        picker.handle_key(KeyCode::Backspace.into());
+        assert!(picker.sort_list.is_empty());
+        assert_eq!(picker.sort_state.selected(), None);
+
+        picker.handle_key(KeyCode::Right.into());
+        assert!(matches!(
+            picker.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT)),
+            FieldAction::Noop
+        ));
+    }
 
     #[test]
     fn limit_and_left_are_optional_sortable_columns() {
