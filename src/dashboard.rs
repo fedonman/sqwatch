@@ -34,7 +34,7 @@ use crate::{
         custom_widget::CustomOutputWidget,
         fields::{FieldAction, FieldSelector, JobField, OrderedField, SortDirection},
         filter_tree::{FilterTree, FilterTreeAction},
-        job_table::JobTable,
+        job_table::{CancelTargets, JobTable},
         output_widget::{OutputWidget, StreamKind},
         script_widget::ScriptWidget,
         theme::THEME,
@@ -80,7 +80,7 @@ pub struct Dashboard {
     pub visible_fields: Vec<JobField>,
     pub sort_fields: Vec<OrderedField>,
     pub login_user: String,
-    pending_cancel: Vec<String>,
+    pending_cancel: CancelTargets,
     show_help: bool,
     job_detail_resolver: JobDetailResolver,
     job_fetcher: JobFetcher,
@@ -219,7 +219,7 @@ impl Dashboard {
             visible_fields,
             sort_fields,
             login_user: login_user.unwrap_or_else(|| "unknown".into()),
-            pending_cancel: Vec::new(),
+            pending_cancel: CancelTargets::default(),
             show_help: false,
             job_detail_resolver: JobDetailResolver::new(),
             job_fetcher: JobFetcher::new(),
@@ -471,8 +471,13 @@ impl Dashboard {
             self.field_sel.render(frame, r);
         }
 
-        if !self.pending_cancel.is_empty() {
-            let r = popup_rect(frame.area(), 60, 25);
+        if !self.pending_cancel.ids.is_empty() {
+            let height = if self.pending_cancel.arrays > 0 {
+                40
+            } else {
+                25
+            };
+            let r = popup_rect(frame.area(), 60, height);
             self.draw_cancel_confirm(frame, r);
         }
 
@@ -572,23 +577,10 @@ impl Dashboard {
     }
 
     fn draw_statusbar(&self, frame: &mut Frame, area: Rect) {
-        let pending = self
-            .table
-            .jobs
-            .iter()
-            .filter(|j| j.state == JobState::Pending)
-            .count();
-        let running = self
-            .table
-            .jobs
-            .iter()
-            .filter(|j| j.state == JobState::Running)
-            .count();
-        let other = self.table.jobs.len() - pending - running;
         render_statusbar(
             frame,
             area,
-            (pending, running, other),
+            self.table.counts,
             &self.focus,
             self.filter_tree.is_editing(),
         );
@@ -611,11 +603,24 @@ impl Dashboard {
     fn draw_cancel_confirm(&self, frame: &mut Frame, area: Rect) {
         frame.render_widget(Clear, area);
 
-        let count = self.pending_cancel.len();
-        let preview = self.pending_cancel[..count.min(3)].join(", ");
+        let count = self.pending_cancel.ids.len();
+        let preview = self.pending_cancel.ids[..count.min(3)].join(", ");
         let more = if count > 3 { ", …" } else { "" };
-        let noun = if count == 1 { "job" } else { "jobs" };
-        let msg = format!("Cancel {count} selected {noun}? (y/n)\n{preview}{more}");
+        let arrays = self.pending_cancel.arrays;
+        let msg = if arrays > 0 {
+            let noun = if arrays == 1 { "array" } else { "arrays" };
+            let jobs = match count - arrays {
+                0 => String::new(),
+                1 => " and 1 job".into(),
+                n => format!(" and {n} jobs"),
+            };
+            format!(
+                "Cancel {arrays} whole {noun}{jobs}? (y/n)\nIncludes tasks hidden by filters.\n{preview}{more}"
+            )
+        } else {
+            let noun = if count == 1 { "job" } else { "jobs" };
+            format!("Cancel {count} selected {noun}? (y/n)\n{preview}{more}")
+        };
 
         let blk = Block::default()
             .title(Line::from(" \u{25c6} Confirm Cancel \u{25c6} ").centered())
@@ -696,10 +701,10 @@ impl Dashboard {
         }
 
         // ── Popup-level dispatch (highest priority) ──
-        if !self.pending_cancel.is_empty() {
+        if !self.pending_cancel.ids.is_empty() {
             match key.code {
                 KeyCode::Char('y') => self.do_cancel(),
-                KeyCode::Char('n') | KeyCode::Esc => self.pending_cancel.clear(),
+                KeyCode::Char('n') | KeyCode::Esc => self.pending_cancel = CancelTargets::default(),
                 _ => {}
             }
             return;
@@ -850,6 +855,11 @@ impl Dashboard {
                 self.table.advance();
             }
             (_, KeyCode::Char(' ')) => self.table.flip_selection(),
+            (KeyModifiers::NONE, KeyCode::Char('g')) => {
+                if let Err(message) = self.table.toggle_arrays() {
+                    self.flash(message.into(), 5);
+                }
+            }
             (KeyModifiers::CONTROL, KeyCode::Char('a')) => {
                 if self.table.everything_marked() {
                     self.table.unmark_all();
@@ -859,8 +869,8 @@ impl Dashboard {
             }
             (KeyModifiers::CONTROL, KeyCode::Char('x')) => {
                 // Refreshes can change the table while the prompt is open.
-                self.pending_cancel = self.table.marked_job_ids();
-                if self.pending_cancel.is_empty() {
+                self.pending_cancel = self.table.cancel_targets();
+                if self.pending_cancel.ids.is_empty() {
                     self.flash("No jobs selected for cancellation.".into(), 3);
                 }
             }
@@ -1148,11 +1158,7 @@ impl Dashboard {
         }
     }
 
-    /// The `squeue --format` codes for a query. Fields that are read after the
-    /// fetch instead of being displayed - the working directory a custom widget
-    /// resolves, and the two regex filters that run client side - are appended
-    /// when their column is hidden, so turning a column off never stops its
-    /// value being fetched.
+    /// Fetch hidden fields needed for grouping, custom widgets and local filters.
     fn format_codes(
         visible: &[JobField],
         needs_work_dir: bool,
@@ -1165,6 +1171,8 @@ impl Dashboard {
             (needs_work_dir, "%Z"),
             (needs_user, "%u"),
             (needs_name, "%j"),
+            (true, "%i"),
+            (true, "%T"),
         ] {
             if needed && !codes.contains(&code) {
                 codes.push(code);
@@ -1212,11 +1220,16 @@ impl Dashboard {
     }
 
     fn do_cancel(&mut self) {
-        let ids = std::mem::take(&mut self.pending_cancel);
+        let CancelTargets { ids, arrays } = std::mem::take(&mut self.pending_cancel);
         let count = ids.len();
         let report = self.rt.block_on(cancel_jobs(ids));
         self.submit_reload();
-        if report.errors.is_empty() {
+        if report.errors.is_empty() && arrays > 0 {
+            self.flash(
+                format!("Cancellation confirmed for {count} target(s), refreshing..."),
+                3,
+            );
+        } else if report.errors.is_empty() {
             self.flash(
                 format!("Cancelled {} job(s), refreshing...", report.confirmed),
                 3,
@@ -1263,6 +1276,7 @@ fn help_lines() -> Vec<Line<'static>> {
         Line::raw(""),
         header("  Job table"),
         row("Up / Down", "Navigate jobs"),
+        row("g", "Group / expand job arrays"),
         row("Space", "Mark / unmark job"),
         row("Ctrl+A", "Select / deselect all"),
         row("Ctrl+X", "Cancel selected jobs"),
@@ -1370,7 +1384,7 @@ mod tests {
         );
         assert_eq!(
             codes,
-            vec!["%i", "%u", "%j", "%Z"],
+            vec!["%i", "%u", "%j", "%Z", "%T"],
             "forced codes should not duplicate visible ones"
         );
     }

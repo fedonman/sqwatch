@@ -1,0 +1,4 @@
+12345_7|train|alice|RUNNING|1:00|node01|8|16G|gpu|normal|12345|7
+12346|other|alice|RUNNING|2:00|node02|8|16G|gpu|normal|12346|N/A
+12345_[8-5000%10]|train|alice|PENDING|0:00|N/A|8|16G|gpu|normal|12345|8-5000%10
+12345_6|hidden|alice|COMPLETED|2:00|node02|8|16G|gpu|normal|12345|6

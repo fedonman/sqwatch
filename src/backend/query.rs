@@ -207,6 +207,8 @@ pub fn decode_squeue_output(raw: &str, fmt: &str) -> Vec<Job> {
 
             match col_codes[idx] {
                 "%i" | "%A" => job.job_id = val,
+                "%F" => job.array_job_id = Some(val),
+                "%K" => job.array_task_id = Some(val),
                 "%j" => job.name = val,
                 "%u" => job.user = val,
                 "%T" => job.state = JobState::from_str(&val).unwrap_or(JobState::Unknown),

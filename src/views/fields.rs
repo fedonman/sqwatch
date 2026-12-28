@@ -16,6 +16,8 @@ use super::theme::THEME;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum JobField {
     Id,
+    ArrayJobId,
+    ArrayTaskId,
     Name,
     User,
     State,
@@ -42,6 +44,8 @@ impl JobField {
     pub fn heading(&self) -> &'static str {
         match self {
             JobField::Id => "ID",
+            JobField::ArrayJobId => "Array",
+            JobField::ArrayTaskId => "Task",
             JobField::Name => "Name",
             JobField::User => "User",
             JobField::State => "State",
@@ -68,6 +72,8 @@ impl JobField {
     pub fn format_code(&self) -> &'static str {
         match self {
             JobField::Id => "%i",
+            JobField::ArrayJobId => "%F",
+            JobField::ArrayTaskId => "%K",
             JobField::Name => "%j",
             JobField::User => "%u",
             JobField::State => "%T",
@@ -92,8 +98,11 @@ impl JobField {
     }
 
     pub(crate) fn is_sortable(&self) -> bool {
-        // squeue accepts %b in --format but rejects b in --sort.
-        !matches!(self, JobField::Gres)
+        // These codes are valid in squeue --format but rejected by --sort.
+        !matches!(
+            self,
+            JobField::Gres | JobField::ArrayJobId | JobField::ArrayTaskId
+        )
     }
 
     pub fn width_hint(&self) -> Constraint {
@@ -101,6 +110,7 @@ impl JobField {
         // A wide field such as WorkDir must not crowd out the other columns.
         Constraint::Fill(match self {
             JobField::Id | JobField::Name | JobField::Partition | JobField::Priority => 10,
+            JobField::ArrayJobId | JobField::ArrayTaskId => 10,
             JobField::User | JobField::QoS | JobField::Memory => 6,
             JobField::State => 13,
             JobField::Nodes => 5,
@@ -116,6 +126,8 @@ impl JobField {
     pub fn enumerate() -> Vec<JobField> {
         vec![
             JobField::Id,
+            JobField::ArrayJobId,
+            JobField::ArrayTaskId,
             JobField::Name,
             JobField::User,
             JobField::State,
@@ -652,6 +664,16 @@ mod tests {
             assert!(picker.pool.contains(&field));
             assert_eq!(field.format_code(), code);
             assert!(field.is_sortable());
+        }
+    }
+
+    #[test]
+    fn array_fields_are_optional_and_display_only() {
+        let picker = FieldSelector::new(JobField::defaults(), vec![]);
+        for (field, code) in [(JobField::ArrayJobId, "%F"), (JobField::ArrayTaskId, "%K")] {
+            assert!(picker.pool.contains(&field));
+            assert_eq!(field.format_code(), code);
+            assert!(!field.is_sortable());
         }
     }
 

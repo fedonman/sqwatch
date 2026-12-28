@@ -55,7 +55,7 @@ fn first_run_queries_the_login_until_the_user_clears_and_saves_it() {
         let query = &calls("squeue")[1];
         assert!(query.windows(2).any(|args| args == ["--user", "bob"]));
         assert!(query.windows(2).any(|args| args == ["--states", "all"]));
-        assert_eq!(dashboard.params.fmt, "%i");
+        assert_eq!(dashboard.params.columns(), ["%i", "%T"]);
         assert_eq!(dashboard.table.jobs.len(), 1);
         assert_eq!(dashboard.table.jobs[0].job_id, "1002");
 
@@ -98,7 +98,7 @@ fn saved_user_and_name_patterns_work_with_both_columns_hidden() {
         save_columns(&[JobField::Id], &[]).unwrap();
         let dashboard = Dashboard::new().unwrap();
         assert!(!calls("squeue")[1].iter().any(|arg| arg == "--user"));
-        assert_eq!(dashboard.params.columns(), ["%i", "%u", "%j"]);
+        assert_eq!(dashboard.params.columns(), ["%i", "%u", "%j", "%T"]);
         assert_eq!(dashboard.table.jobs.len(), 1);
         assert_eq!(dashboard.table.jobs[0].job_id, "1003");
     });
@@ -448,6 +448,75 @@ fn ctrl_w_edits_a_saved_filter_only_while_typing() {
         assert_eq!(dashboard.params.user.as_deref(), Some("alice "));
         press(&mut dashboard, ctrl_w);
         assert!(dashboard.widget_sel.visible);
+    });
+}
+
+#[test]
+fn grouping_uses_filtered_rows_and_cancel_confirms_the_whole_array() {
+    with_slurm("arrays", || {
+        save_filters(&QueryParams {
+            name_pattern: Some("^(train|other)$".into()),
+            ..QueryParams::default()
+        })
+        .unwrap();
+        let mut dashboard = Dashboard::new().unwrap();
+        assert_eq!(dashboard.table.jobs.len(), 3);
+        assert!(!dashboard.params.columns().contains(&"%F"));
+        assert!(!dashboard.params.columns().contains(&"%K"));
+        let group = KeyEvent::from(KeyCode::Char('g'));
+        let cancel = KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL);
+        let screen = press(&mut dashboard, group);
+        assert!(screen.contains("2 rows · Arrays grouped"));
+        assert!(screen.contains("12345  4994 tasks  1 RUNNING / 4993 PENDING"));
+        assert!(screen.contains("P:4993  R:2  O:0"));
+        assert!(screen.contains("12346"));
+        assert!(dashboard.table.focused_job().is_none());
+        assert!(!press(&mut dashboard, group).contains("Arrays grouped"));
+        press(&mut dashboard, group);
+        assert_eq!(calls("squeue").len(), 2); // --version and startup
+        let prompt = press(&mut dashboard, cancel);
+        assert!(prompt.contains("Cancel 1 whole array? (y/n)"));
+        assert!(prompt.contains("Includes tasks hidden by filters."));
+        press(&mut dashboard, KeyCode::Char('n').into());
+        assert!(calls("scancel").is_empty());
+        press(&mut dashboard, cancel);
+        dashboard.table.set_jobs(Vec::new());
+        let prompt = send(&mut dashboard, Signal::Timer);
+        assert!(prompt.contains("whole array"));
+        assert!(prompt.contains("12345"));
+        press(&mut dashboard, KeyCode::Char('y').into());
+        assert_eq!(calls("scancel"), [["12345"]]);
+        assert!(calls("scontrol").iter().all(|args| args[2] != "12345"));
+    });
+}
+
+#[test]
+fn array_columns_work_without_id_or_state_and_task_marks_keep_their_scope() {
+    with_slurm("arrays", || {
+        let fields = [JobField::ArrayJobId, JobField::ArrayTaskId];
+        save_columns(&fields, &[]).unwrap();
+        let mut dashboard = Dashboard::new().unwrap();
+        assert_eq!(dashboard.params.columns(), ["%F", "%K", "%i", "%T"]);
+        let screen = press(&mut dashboard, KeyCode::Char(' ').into());
+        assert!(screen.contains("Array"));
+        assert!(screen.contains("Task"));
+        assert!(screen.contains("8-5000%10"));
+        assert_eq!(
+            dashboard.table.jobs[0].array_job_id.as_deref(),
+            Some("12345")
+        );
+        assert_eq!(dashboard.table.jobs[0].array_task_id.as_deref(), Some("7"));
+        assert_eq!(dashboard.table.jobs[1].array_task_id, None);
+        let screen = press(&mut dashboard, KeyCode::Char('g').into());
+        assert!(screen.contains("Unmark array tasks"));
+        let prompt = press(
+            &mut dashboard,
+            KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL),
+        );
+        assert!(prompt.contains("Cancel 1 selected job?"));
+        assert!(prompt.contains("12345_7"));
+        press(&mut dashboard, KeyCode::Char('y').into());
+        assert_eq!(calls("scancel"), [["12345_7"]]);
     });
 }
 

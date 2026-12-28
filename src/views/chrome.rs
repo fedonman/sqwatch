@@ -296,7 +296,7 @@ fn render_titlebar_with_theme(
 pub fn render_statusbar(
     frame: &mut Frame,
     area: Rect,
-    counts: (usize, usize, usize),
+    counts: [Option<u64>; 3],
     focus: &FocusWidget,
     editing_filter: bool,
 ) {
@@ -360,7 +360,8 @@ pub fn render_statusbar(
     frame.render_widget(widget, row);
 
     // Right-aligned stats
-    let stat_text = format!("  P:{}  R:{}  O:{}  ", counts.0, counts.1, counts.2);
+    let [pending, running, other] = counts.map(|n| n.map_or_else(|| "?".into(), |n| n.to_string()));
+    let stat_text = format!("  P:{pending}  R:{running}  O:{other}  ");
     let stat_width = stat_text.len() as u16;
     if row.width > stat_width + 2 {
         let stat_area = Rect {
@@ -371,11 +372,11 @@ pub fn render_statusbar(
         };
         let stat_spans = vec![
             Span::styled("  ", bar_style),
-            Span::styled(format!("P:{}", counts.0), bar_style.fg(THEME.pending)),
+            Span::styled(format!("P:{pending}"), bar_style.fg(THEME.pending)),
             Span::styled("  ", bar_style),
-            Span::styled(format!("R:{}", counts.1), bar_style.fg(THEME.running)),
+            Span::styled(format!("R:{running}"), bar_style.fg(THEME.running)),
             Span::styled("  ", bar_style),
-            Span::styled(format!("O:{}", counts.2), bar_style.fg(THEME.completed)),
+            Span::styled(format!("O:{other}"), bar_style.fg(THEME.completed)),
             Span::styled("  ", bar_style),
         ];
         let stat_widget = Paragraph::new(Line::from(stat_spans)).style(bar_style);

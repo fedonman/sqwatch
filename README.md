@@ -108,10 +108,22 @@ Press `?` in the app for a short summary. `Esc` on the job table is the only way
 | Key | Action |
 |-----|--------|
 | `Up` / `Down` | Navigate job list |
+| `g` | Group tasks by array or return to individual queue rows |
 | `Space` | Toggle selection on focused job |
 | `Ctrl+A` | Select / deselect all |
-| `Ctrl+X` | Cancel selected jobs (`y` confirms, `n` or `Esc` backs out) |
+| `Ctrl+X` | Cancel marked rows or, with no marks, the focused array group (`y` confirms, `n` or `Esc` backs out) |
 | `Ctrl+C` | Open column / sort configuration (also from the filter sidebar) |
+
+### Job Arrays
+
+Press `g` to see one row per array, with its parent ID, task count and counts by state.
+The totals cover only tasks matching your filters. Grouping uses the current queue without another `squeue` call.
+For example, `12345_7` and `12345_[8-5000]` count as 4,994 tasks. A truncated or unfamiliar range shows `?` for any count it affects.
+Narrow tables use short state codes such as `R` and `PD`. Press `g` again to inspect a task's script and logs.
+
+**Cancelling a group cancels the entire array, including tasks hidden by filters.**
+The confirmation shows how many whole arrays you selected. Each sends one parent ID to `scancel`.
+To cancel individual tasks, keep the array expanded and mark those rows. Unmark tasks or groups before switching views.
 
 ### Script / Log / Custom Widgets
 
@@ -145,6 +157,9 @@ Use a regex such as `^ali` for a prefix or `.*ali.*` for a substring. sqwatch ma
 | `Ctrl+S` | Apply the current edit and save all filters to disk. An invalid regex stays open for correction and nothing is saved. |
 
 ### Column / Sort Configuration
+
+Choose **Array** (`%F`) and **Task** (`%K`) to show the parent ID and task index or range.
+Ordinary jobs show their own ID and a dash. Both columns are display-only.
 
 To show GPU requests, press `Ctrl+C`, move left to **Available Columns**, and press `Enter` on **GPU**.
 The column shows the raw per-node resources from `squeue -o %b`, such as `gres:gpu:a100:2`, or `-` when unset.
