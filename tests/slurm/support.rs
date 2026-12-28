@@ -27,6 +27,7 @@ pub fn with_slurm_env(scenario: &str, vars: &[(&str, &str)], test: impl FnOnce()
     fs::create_dir(&home).unwrap();
     let result = Command::new(env::current_exe().unwrap())
         .args(["--exact", name])
+        .env_remove("USER")
         .envs(vars.iter().copied())
         .env("PATH", path)
         .env("HOME", &home)

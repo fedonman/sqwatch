@@ -33,6 +33,7 @@ fn dashboard_loads_jobs_and_sidebar_from_slurm() {
         assert_eq!(dashboard.known_partitions, ["gpu", "cpu"]);
         assert_eq!(dashboard.known_nodes, ["node01", "node02"]);
         assert_eq!(dashboard.known_qos, ["normal", "high"]);
+        assert!(dashboard.params.user.is_none());
         assert_eq!(dashboard.table.jobs.len(), 3);
         assert_eq!(dashboard.table.jobs[0].job_id, "1001");
         assert_eq!(dashboard.table.jobs[1].state, JobState::Pending);
@@ -40,8 +41,75 @@ fn dashboard_loads_jobs_and_sidebar_from_slurm() {
         assert_eq!(queue.len(), 2);
         assert_eq!(queue[0], ["--version"]);
         assert_eq!(queue[1], dashboard.params.build_args());
+        assert!(!queue[1].iter().any(|arg| arg == "--user"));
         assert_eq!(calls("sacctmgr"), [["-n", "show", "qos", "format=name"]]);
         assert_eq!(calls("sinfo").len(), 2);
+    });
+}
+
+#[test]
+fn first_run_queries_the_login_until_the_user_clears_and_saves_it() {
+    with_slurm_env("ok", &[("USER", "bob")], || {
+        save_columns(&[JobField::Id], &[]).unwrap();
+        let mut dashboard = Dashboard::new().unwrap();
+        let query = &calls("squeue")[1];
+        assert!(query.windows(2).any(|args| args == ["--user", "bob"]));
+        assert!(query.windows(2).any(|args| args == ["--states", "all"]));
+        assert_eq!(dashboard.params.fmt, "%i");
+        assert_eq!(dashboard.table.jobs.len(), 1);
+        assert_eq!(dashboard.table.jobs[0].job_id, "1002");
+
+        let ctrl = |ch| KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL);
+        press(&mut dashboard, ctrl('w'));
+        press(&mut dashboard, KeyCode::Enter.into());
+        press(&mut dashboard, KeyCode::Esc.into());
+        let screen = press(&mut dashboard, KeyCode::BackTab.into());
+        assert!(screen.contains("Username (exact)"));
+        assert!(
+            screen
+                .chars()
+                .skip(3 * 80)
+                .collect::<String>()
+                .contains("bob")
+        );
+        assert!(screen.contains("States (all)"));
+
+        press(&mut dashboard, KeyCode::Enter.into());
+        press(&mut dashboard, ctrl('u'));
+        let cleared = press(&mut dashboard, ctrl('s'));
+        assert!(cleared.contains("Username (all)"));
+        assert!(load_filters().unwrap().unwrap().user.is_none());
+
+        let restored = Dashboard::new().unwrap();
+        assert!(restored.params.user.is_none());
+        assert_eq!(restored.table.jobs.len(), 3);
+    });
+}
+
+#[test]
+fn saved_user_and_name_patterns_work_with_both_columns_hidden() {
+    with_slurm_env("ok", &[("USER", "bob")], || {
+        save_filters(&QueryParams {
+            user: Some(r"^\w{5}$".into()),
+            name_pattern: Some("^[ep]".into()),
+            ..QueryParams::default()
+        })
+        .unwrap();
+        save_columns(&[JobField::Id], &[]).unwrap();
+        let dashboard = Dashboard::new().unwrap();
+        assert!(!calls("squeue")[1].iter().any(|arg| arg == "--user"));
+        assert_eq!(dashboard.params.columns(), ["%i", "%u", "%j"]);
+        assert_eq!(dashboard.table.jobs.len(), 1);
+        assert_eq!(dashboard.table.jobs[0].job_id, "1003");
+    });
+}
+
+#[test]
+fn a_dot_in_the_login_does_not_match_another_account() {
+    with_slurm_env("ok", &[("USER", "a.ice")], || {
+        let dashboard = Dashboard::new().unwrap();
+        assert_eq!(dashboard.params.user.as_deref(), Some(r"^a\.ice$"));
+        assert!(dashboard.table.jobs.is_empty());
     });
 }
 

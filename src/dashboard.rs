@@ -15,7 +15,7 @@ use crate::{
     backend::{
         Job, JobState,
         commands::{cancel_jobs, check_slurm_available, list_nodes, list_partitions, list_qos},
-        query::{FIELD_SEP, QueryParams, fetch_jobs},
+        query::{FIELD_SEP, QueryParams, UserFilter, fetch_jobs},
     },
     core::{
         config::{
@@ -100,16 +100,26 @@ impl Dashboard {
         // first run: say so, and leave the file alone until the user saves.
         let mut config_errors = Vec::new();
 
+        let login_user = std::env::var("USER").ok().filter(|s| !s.trim().is_empty());
         let mut params = QueryParams::default();
         match load_filters() {
             Ok(Some(saved)) => saved.apply_to(&mut params),
-            Ok(None) => {}
+            Ok(None) => {
+                params.user = login_user.as_deref().map(|name| {
+                    // Login names such as "a.smith" must match only that account.
+                    if matches!(UserFilter::parse(name), UserFilter::Regex(_)) {
+                        format!("^{}$", regex::escape(name))
+                    } else {
+                        name.to_owned()
+                    }
+                });
+            }
             Err(e) => config_errors.push(e),
         }
 
         // Drop any saved regex that no longer compiles so the runtime filter
         // path only ever sees valid patterns (validated once, here).
-        if let Some(p) = &params.user
+        if let UserFilter::Regex(p) = params.user_filter()
             && regex::Regex::new(p).is_err()
         {
             params.user = None;
@@ -208,7 +218,7 @@ impl Dashboard {
             known_states,
             visible_fields,
             sort_fields,
-            login_user: std::env::var("USER").unwrap_or_else(|_| "unknown".to_string()),
+            login_user: login_user.unwrap_or_else(|| "unknown".into()),
             pending_cancel: Vec::new(),
             show_help: false,
             job_detail_resolver: JobDetailResolver::new(),
@@ -378,8 +388,8 @@ impl Dashboard {
     /// startup reload and the async fetch path.
     fn run_regex_filters(&mut self, jobs: &mut Vec<Job>) -> Vec<String> {
         let mut stats = Vec::new();
-        if let Some(pat) = self.params.user.clone() {
-            match Self::apply_regex_filter(jobs, &pat, |j| &j.user) {
+        if let UserFilter::Regex(pat) = self.params.user_filter() {
+            match Self::apply_regex_filter(jobs, pat, |j| &j.user) {
                 Ok(Some(stat)) => stats.push(format!("user: {}", stat)),
                 Ok(None) => {}
                 Err(e) => self.flash(format!("Invalid user regex pattern: {}", e), 3),
@@ -1103,8 +1113,10 @@ impl Dashboard {
     fn filter_summary(&self) -> String {
         let mut parts = Vec::new();
 
-        if let Some(ref u) = self.params.user {
-            parts.push(format!("user_regex={}", u));
+        match self.params.user_filter() {
+            UserFilter::All => {}
+            UserFilter::Exact(name) => parts.push(format!("user={name}")),
+            UserFilter::Regex(pattern) => parts.push(format!("user_regex={pattern}")),
         }
         if !self.params.statuses.is_empty() {
             let s = self
@@ -1163,12 +1175,14 @@ impl Dashboard {
     }
 
     fn rebuild_format(&mut self) {
-        let active = |pattern: &Option<String>| pattern.as_deref().is_some_and(|p| !p.is_empty());
         let codes = Self::format_codes(
             &self.visible_fields,
             self.visible_widgets.custom.iter().any(|c| c.visible),
-            active(&self.params.user),
-            active(&self.params.name_pattern),
+            matches!(self.params.user_filter(), UserFilter::Regex(_)),
+            self.params
+                .name_pattern
+                .as_deref()
+                .is_some_and(|p| !p.is_empty()),
         );
 
         self.params.fmt = codes.join(FIELD_SEP);

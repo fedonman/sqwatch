@@ -9,7 +9,10 @@ use ratatui::{
 use regex::Regex;
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::backend::{JobState, query::QueryParams};
+use crate::backend::{
+    JobState,
+    query::{QueryParams, UserFilter},
+};
 
 use super::theme::THEME;
 
@@ -446,10 +449,16 @@ impl FilterTree {
             width: inner.width,
             height: 3,
         };
+        let user_title = match UserFilter::parse(&self.user_input.value) {
+            UserFilter::All => "Username (all)",
+            UserFilter::Exact(_) => "Username (exact)",
+            UserFilter::Regex(_) if self.user_input.invalid => "Username",
+            UserFilter::Regex(_) => "Username (regex)",
+        };
         self.render_input_block(
             frame,
             user_area,
-            "Username",
+            user_title,
             &self.user_input,
             focused && self.focus == Focus::UserField,
         );
@@ -472,6 +481,7 @@ impl FilterTree {
         let mut lines: Vec<Line> = Vec::new();
         for (si, sec) in SECTION_ORDER.iter().enumerate() {
             let header = match sec {
+                Section::States if params.statuses.is_empty() => "States (all)",
                 Section::States => "States",
                 Section::Nodes => "Nodes",
                 Section::Partitions => "Partitions",
