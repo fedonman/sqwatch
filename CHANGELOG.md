@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Removing a sorted column and immediately reordering the sort list no longer crashes the column dialog. [PR #113](https://github.com/fedonman/sqwatch/pull/113)
 - QoS, Account, WorkDir and Reason remain visible columns without sending unsupported sort keys to `squeue`. Saved layouts skip those keys too. [PR #115](https://github.com/fedonman/sqwatch/pull/115)
 - The QoS filter keeps full names even when they share a long prefix. [PR #117](https://github.com/fedonman/sqwatch/pull/117)
+- Startup warnings remain visible when a saved pattern filters the first queue results. [PR #119](https://github.com/fedonman/sqwatch/pull/119)
 
 ## [0.4.0] - 2026-12-28
 

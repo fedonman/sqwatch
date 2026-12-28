@@ -242,7 +242,7 @@ impl Dashboard {
             dashboard.flash(startup_errors.join("; "), 10);
         }
 
-        dashboard.reload_jobs_sync()?;
+        dashboard.reload_jobs_sync();
         Ok(dashboard)
     }
 
@@ -273,45 +273,17 @@ impl Dashboard {
     }
 
     /// Synchronous job reload, used only during initialization.
-    fn reload_jobs_sync(&mut self) -> Result<()> {
+    fn reload_jobs_sync(&mut self) {
         self.rebuild_format();
 
-        let p = self.params.clone();
-        let mut jobs = match self.rt.block_on(fetch_jobs(&p)) {
+        let jobs = match self.rt.block_on(fetch_jobs(&self.params)) {
             Ok(jobs) => jobs,
             Err(e) => {
                 self.flash(format!("squeue failed: {}", e), 10);
                 Vec::new()
             }
         };
-
-        let mut stats = Vec::new();
-        let total = jobs.len();
-
-        stats.extend(self.run_regex_filters(&mut jobs));
-
-        if !stats.is_empty() {
-            let remaining = jobs.len();
-            let pct = if total > 0 {
-                (remaining as f64 / total as f64) * 100.0
-            } else {
-                100.0
-            };
-            self.flash(
-                format!(
-                    "Filtered: {}/{} total ({:.1}%) [{}]",
-                    remaining,
-                    total,
-                    pct,
-                    stats.join(", ")
-                ),
-                5,
-            );
-        }
-
-        self.table.set_jobs(jobs);
-        self.refreshed_at = Instant::now();
-        Ok(())
+        self.apply_fetched_jobs(jobs);
     }
 
     /// Submit an asynchronous job list reload to the background fetcher.
@@ -321,12 +293,10 @@ impl Dashboard {
         self.job_fetcher.submit(p);
     }
 
-    /// Handle a completed async fetch result: apply regex filters and update the table.
+    /// Apply regex filters and update the table at startup and on refresh.
     fn apply_fetched_jobs(&mut self, mut jobs: Vec<Job>) {
-        let mut stats = Vec::new();
         let total = jobs.len();
-
-        stats.extend(self.run_regex_filters(&mut jobs));
+        let stats = self.run_regex_filters(&mut jobs);
 
         if self.pending_filter_apply {
             self.pending_filter_apply = false;
@@ -341,7 +311,7 @@ impl Dashboard {
                 self.flash(format!("Filters cleared ({} jobs shown)", remaining), 3);
             }
         } else if !stats.is_empty() && self.notice_expires.is_none_or(|t| t <= Instant::now()) {
-            // A refresh after cancellation must leave its result on screen.
+            // Keep startup warnings and cancellation results visible until they expire.
             let remaining = jobs.len();
             let pct = if total > 0 {
                 (remaining as f64 / total as f64) * 100.0
