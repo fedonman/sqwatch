@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The job table preserves array task suffixes and marks shortened IDs so a clipped value cannot look like a different complete ID. [PR #103](https://github.com/fedonman/sqwatch/pull/103)
 - Jobs named `N/A` keep their names in the table and in job name filters. [PR #105](https://github.com/fedonman/sqwatch/pull/105)
 - Removing a custom widget keeps each remaining pane connected to its own file. [PR #107](https://github.com/fedonman/sqwatch/pull/107)
+- Custom widgets keep the existing log when switching between jobs that use the same file. [PR #109](https://github.com/fedonman/sqwatch/pull/109)
 
 ## [0.4.0] - 2026-12-28
 

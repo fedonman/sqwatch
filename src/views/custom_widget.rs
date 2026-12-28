@@ -62,8 +62,15 @@ impl CustomOutputWidget {
     }
 
     pub fn switch_job(&mut self, job_id: String, work_dir: Option<&str>) {
+        let previous_path = self.resolve_path();
         self.job_id = Some(job_id);
         self.work_dir = work_dir.map(String::from);
+
+        // The monitor keeps its read offset when two jobs share a file.
+        if previous_path.is_some() && self.resolve_path() == previous_path {
+            return;
+        }
+
         self.content.clear();
         self.scroll_pos = 0;
         self.fstate = FileState::Missing;
@@ -329,6 +336,46 @@ fn expand_embedded_strings(value: &mut JsonValue) {
         }
         _ => {}
     }
+}
+
+#[test]
+fn switching_jobs_keeps_a_shared_log_until_the_path_changes() {
+    use std::{fs, io::Write, thread, time::Instant};
+
+    fn wait_for_content(pane: &mut CustomOutputWidget, expected: &str) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while pane.content != expected && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+            pane.poll_updates();
+        }
+        assert_eq!(pane.content, expected);
+        assert_eq!(pane.display_content, expected);
+    }
+
+    let shared = std::env::temp_dir().join(format!("sqwatch-custom-{}", std::process::id()));
+    let other = shared.join("other");
+    fs::create_dir(&shared).unwrap();
+    fs::create_dir(&other).unwrap();
+    let path = shared.join("metrics.log");
+    fs::write(&path, "first\n").unwrap();
+    fs::write(other.join("metrics.log"), "other\n").unwrap();
+
+    let mut pane = CustomOutputWidget::new(0, "Metrics".into(), "metrics.log".into());
+    pane.ensure_job("12_1", shared.to_str());
+    wait_for_content(&mut pane, "first\n");
+
+    pane.ensure_job("12_2", shared.join(".").to_str());
+    assert_eq!(pane.job_id.as_deref(), Some("12_2"));
+    assert_eq!(pane.content, "first\n");
+    assert_eq!(pane.display_content, "first\n");
+
+    let mut log = fs::OpenOptions::new().append(true).open(&path).unwrap();
+    writeln!(log, "second").unwrap();
+    wait_for_content(&mut pane, "first\nsecond\n");
+
+    pane.ensure_job("13", other.to_str());
+    wait_for_content(&mut pane, "other\n");
+    fs::remove_dir_all(shared).unwrap();
 }
 
 #[test]
