@@ -3,8 +3,64 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam::channel::{Receiver, Sender, unbounded};
+use tokio::{runtime::Runtime, task::JoinSet};
 
 use crate::backend::commands::{JobDetail, scontrol_show_job};
+use crate::backend::pending::{Priority, Start, priorities, start};
+
+pub(crate) enum PendingInfo {
+    Start(Option<Start>),
+    Priorities(Vec<Priority>),
+}
+
+async fn priority_info(id: Option<u32>) -> PendingInfo {
+    PendingInfo::Priorities(match id {
+        Some(id) => priorities(id).await,
+        None => Vec::new(),
+    })
+}
+
+/// One snapshot per open popup. Dropping the set cancels outstanding commands
+/// and keeps their results out of the next popup, even for the same job ID.
+pub(crate) struct PendingLookup {
+    tasks: JoinSet<PendingInfo>,
+    array_task: bool,
+}
+
+impl PendingLookup {
+    pub fn new(rt: &Runtime, job_id: &str) -> Option<Self> {
+        let mut tasks = JoinSet::new();
+        let array_task = if let Some((parent, task)) = job_id.split_once('_') {
+            // A compressed task range has no single start time or priority.
+            parent.parse::<u32>().ok()?;
+            task.parse::<u32>().ok()?;
+            true
+        } else {
+            let id = job_id.parse::<u32>().ok()?;
+            tasks.spawn_on(priority_info(Some(id)), rt.handle());
+            false
+        };
+        let job_id = job_id.to_owned();
+        tasks.spawn_on(
+            async move { PendingInfo::Start(start(&job_id).await) },
+            rt.handle(),
+        );
+        Some(Self { tasks, array_task })
+    }
+
+    pub fn poll(&mut self, rt: &Runtime) -> Option<PendingInfo> {
+        let info = self.tasks.try_join_next()?.ok()?;
+        // sprio only accepts the numeric job ID. squeue %A gives us the
+        // selected task's ID even when %S is unknown.
+        if self.array_task
+            && let PendingInfo::Start(start) = &info
+        {
+            let id = start.as_ref().map(|s| s.id);
+            self.tasks.spawn_on(priority_info(id), rt.handle());
+        }
+        Some(info)
+    }
+}
 
 /// Runs `scontrol show job` in a background thread and caches results.
 ///

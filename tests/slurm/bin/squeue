@@ -5,6 +5,18 @@ if [ "$1" = --version ]; then
     exit 0
 fi
 
+if [ "$1" = --start ]; then
+    case "$SQWATCH_SLURM_SCENARIO" in
+        fail-start) exit 42 ;;
+        *)
+            case "$2" in
+                --jobs=1002) echo "1002|1002|2026-03-01T12:30:00" ;;
+                --jobs=12345_7) echo "12345_7|12349|Unknown" ;;
+            esac ;;
+    esac
+    exit 0
+fi
+
 # Dashboard and QueryParams request the same fixture in different orders.
 user=
 while [ "$#" -gt 0 ]; do

@@ -322,7 +322,7 @@ fn wait_for_details(dashboard: &mut Dashboard) -> String {
     loop {
         assert!(start.elapsed().as_secs() < 5, "details did not load");
         let screen = send(dashboard, Signal::Timer);
-        if !screen.contains("Loading job details") {
+        if !screen.contains("Loading job details") && !screen.contains("Loading…") {
             return screen;
         }
     }
@@ -333,6 +333,8 @@ fn enter_keeps_the_requested_job_when_a_refresh_changes_focus() {
     with_slurm("ok", || {
         let mut dashboard = Dashboard::new().unwrap();
         dashboard.table.advance();
+        assert!(calls("sprio").is_empty());
+        assert_eq!(calls("squeue").len(), 2);
         let loading = press(&mut dashboard, KeyCode::Enter.into());
         assert!(loading.contains("Job 1002 (as of last refresh)"));
         assert!(loading.contains("Loading job details"));
@@ -342,6 +344,15 @@ fn enter_keeps_the_requested_job_when_a_refresh_changes_focus() {
         let ready = wait_for_details(&mut dashboard);
         assert!(ready.contains("Job 1002 (as of last refresh)"));
         assert!(ready.contains("afterok:1001"));
+        let fields = ready.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            fields.contains("Estimated start 2026-03-01T12:30:00"),
+            "{fields}"
+        );
+        assert!(fields.contains("Priority factors 41823 (cpu)"));
+        assert!(fields.contains("Age 1200"));
+        assert!(fields.contains("Fair-share 29623"));
+        assert!(fields.contains("Partition 10000"));
         let bottom = press(&mut dashboard, KeyCode::End.into());
         assert!(bottom.contains("/scratch/Smith Lab/preprocess.out"));
         assert!(!bottom.contains("afterok:1001"));
@@ -349,9 +360,121 @@ fn enter_keeps_the_requested_job_when_a_refresh_changes_focus() {
         assert!(dashboard.table.marked.is_empty());
         assert!(press(&mut dashboard, KeyCode::Home.into()).contains("afterok:1001"));
         assert_eq!(calls("scontrol"), [["show", "job", "1002", "-o"]]);
+        assert_eq!(
+            &calls("squeue")[2..],
+            [[
+                "--start",
+                "--jobs=1002",
+                "--noheader",
+                "--format",
+                "%i|%A|%S"
+            ]]
+        );
+        assert_eq!(
+            calls("sprio"),
+            [[
+                "--jobs=1002",
+                "--noheader",
+                "--format",
+                "%i|%r|%Y|%S|%A|%B|%F|%J|%P|%Q|%N|%T"
+            ]]
+        );
         let closed = press(&mut dashboard, KeyCode::Esc.into());
         assert!(!closed.contains("as of last refresh"));
         assert!(dashboard.alive);
+    });
+}
+
+#[test]
+fn pending_details_keep_the_estimate_when_sprio_is_unavailable() {
+    with_slurm("fail-sprio", || {
+        let mut dashboard = Dashboard::new().unwrap();
+        dashboard.table.advance();
+        press(&mut dashboard, KeyCode::Enter.into());
+        let screen = wait_for_details(&mut dashboard);
+        assert!(screen.contains("2026-03-01T12:30:00"));
+        assert!(screen.contains("Not available on this cluster"));
+        assert!(screen.contains("afterok:1001"));
+    });
+}
+
+#[test]
+fn pending_details_keep_priority_when_the_start_lookup_fails() {
+    with_slurm("fail-start", || {
+        let mut dashboard = Dashboard::new().unwrap();
+        dashboard.table.advance();
+        press(&mut dashboard, KeyCode::Enter.into());
+        let screen = wait_for_details(&mut dashboard);
+        assert!(screen.contains("41823 (cpu)"));
+        assert!(screen.contains("Not available on this cluster"));
+    });
+}
+
+#[test]
+fn pending_details_keep_both_results_when_scontrol_fails() {
+    with_slurm("fail-scontrol", || {
+        let mut dashboard = Dashboard::new().unwrap();
+        dashboard.table.advance();
+        press(&mut dashboard, KeyCode::Enter.into());
+        let screen = wait_for_details(&mut dashboard);
+        assert!(screen.contains("2026-03-01T12:30:00"));
+        assert!(screen.contains("41823 (cpu)"));
+        assert!(screen.contains("Job details unavailable"));
+    });
+}
+
+#[test]
+fn pending_array_task_uses_its_numeric_id_for_sprio_without_a_start_time() {
+    with_slurm("arrays", || {
+        let mut dashboard = Dashboard::new().unwrap();
+        let task = dashboard
+            .table
+            .jobs
+            .iter_mut()
+            .find(|job| job.job_id == "12345_7")
+            .unwrap();
+        task.state = JobState::Pending;
+        press(&mut dashboard, KeyCode::Enter.into());
+        let screen = wait_for_details(&mut dashboard);
+        assert!(screen.contains("No estimate yet"), "{screen}");
+        assert!(screen.contains("970 (gpu)"));
+        assert!(screen.contains("gres/gpu=500"));
+        assert_eq!(calls("squeue")[2][1], "--jobs=12345_7");
+        assert_eq!(calls("sprio")[0][0], "--jobs=12349");
+    });
+}
+
+#[test]
+fn closing_before_a_timer_tick_discards_the_first_jobs_results() {
+    with_slurm("ok", || {
+        let mut dashboard = Dashboard::new().unwrap();
+        dashboard.table.advance();
+        press(&mut dashboard, KeyCode::Enter.into());
+        press(&mut dashboard, KeyCode::Esc.into());
+        dashboard.table.set_jobs(vec![Job {
+            job_id: "12345_7".into(),
+            state: JobState::Pending,
+            ..Job::default()
+        }]);
+        press(&mut dashboard, KeyCode::Enter.into());
+        let screen = wait_for_details(&mut dashboard);
+        assert!(screen.contains("970 (gpu)"));
+        assert!(!screen.contains("41823 (cpu)"));
+        assert!(!screen.contains("2026-03-01T12:30:00"));
+    });
+}
+
+#[test]
+fn compressed_tasks_never_request_the_parent_priority_or_start_time() {
+    with_slurm("arrays", || {
+        let mut dashboard = Dashboard::new().unwrap();
+        dashboard.table.advance();
+        dashboard.table.advance();
+        press(&mut dashboard, KeyCode::Enter.into());
+        let screen = wait_for_details(&mut dashboard);
+        assert!(screen.contains("Available for individual jobs and array tasks."));
+        assert_eq!(calls("squeue").len(), 2);
+        assert!(calls("sprio").is_empty());
     });
 }
 
@@ -364,6 +487,8 @@ fn failed_details_are_visible_and_reopening_uses_the_cached_failure() {
         press(&mut dashboard, KeyCode::Enter.into());
         assert!(press(&mut dashboard, KeyCode::Enter.into()).contains("Job details unavailable"));
         assert_eq!(calls("scontrol").len(), 1);
+        assert_eq!(calls("squeue").len(), 2);
+        assert!(calls("sprio").is_empty());
     });
 }
 
@@ -376,6 +501,8 @@ fn enter_on_an_array_group_or_an_empty_table_does_not_request_details() {
         dashboard.table.set_jobs(Vec::new());
         assert!(press(&mut dashboard, KeyCode::Enter.into()).contains("No job selected"));
         assert!(calls("scontrol").is_empty());
+        assert_eq!(calls("squeue").len(), 2);
+        assert!(calls("sprio").is_empty());
     });
 }
 
