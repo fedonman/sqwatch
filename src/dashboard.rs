@@ -728,11 +728,13 @@ impl Dashboard {
         }
 
         if self.widget_sel.visible {
-            let action = self.widget_sel.handle_key(key, &mut self.visible_widgets);
+            let (action, removed) = self
+                .widget_sel
+                .handle_key_with_removal(key, &mut self.visible_widgets);
             match action {
                 WidgetSelectorAction::Dismiss => self.widget_sel.visible = false,
                 WidgetSelectorAction::Changed => {
-                    self.sync_custom_widget_instances();
+                    self.sync_custom_widget_instances(removed);
                     self.filter_tree.open = self.visible_widgets.filters;
                     if self.visible_widgets.filters {
                         self.filter_tree.sync_from_params(&self.params);
@@ -1017,9 +1019,23 @@ impl Dashboard {
     }
 
     /// Keep custom_widgets vec in sync with visible_widgets.custom definitions.
-    fn sync_custom_widget_instances(&mut self) {
+    fn sync_custom_widget_instances(&mut self, removed: Option<usize>) {
+        if let Some(index) = removed {
+            // Each pane owns its file subscription. Move surviving panes with their definitions.
+            if index < self.custom_widgets.len() {
+                self.custom_widgets.remove(index);
+                for (i, pane) in self.custom_widgets.iter_mut().enumerate().skip(index) {
+                    pane.def_index = i;
+                }
+            }
+            match self.focus {
+                FocusWidget::Custom(i) if i == index => self.focus = FocusWidget::Table,
+                FocusWidget::Custom(i) if i > index => self.focus = FocusWidget::Custom(i - 1),
+                _ => {}
+            }
+        }
+
         let defs = &self.visible_widgets.custom;
-        // Resize: add new or trim removed
         while self.custom_widgets.len() < defs.len() {
             let i = self.custom_widgets.len();
             let def = &defs[i];
@@ -1028,13 +1044,6 @@ impl Dashboard {
                 def.title.clone(),
                 def.filename.clone(),
             ));
-        }
-        self.custom_widgets.truncate(defs.len());
-        // Sync index and metadata for each
-        for (i, cw) in self.custom_widgets.iter_mut().enumerate() {
-            cw.def_index = i;
-            cw.title = defs[i].title.clone();
-            cw.filename = defs[i].filename.clone();
         }
     }
 

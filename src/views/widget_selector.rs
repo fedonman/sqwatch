@@ -194,14 +194,32 @@ impl WidgetSelector {
         key: KeyEvent,
         widgets: &mut VisibleWidgets,
     ) -> WidgetSelectorAction {
+        self.handle_key_with_removal(key, widgets).0
+    }
+
+    /// Also tell the dashboard which custom pane to drop, before indices shift.
+    pub(crate) fn handle_key_with_removal(
+        &mut self,
+        key: KeyEvent,
+        widgets: &mut VisibleWidgets,
+    ) -> (WidgetSelectorAction, Option<usize>) {
         if self.adding {
-            return self.handle_add_key(key, widgets);
+            return (self.handle_add_key(key, widgets), None);
         }
 
         let all_kinds = widgets.all_widget_kinds();
         let item_count = all_kinds.len();
+        let delete = key.code == KeyCode::Delete
+            || (key.code == KeyCode::Char('d') && key.modifiers.contains(KeyModifiers::CONTROL));
+        if delete && let Some(WidgetKind::Custom(i)) = all_kinds.get(self.cursor) {
+            widgets.remove_custom(*i);
+            if self.cursor == item_count - 1 {
+                self.cursor -= 1;
+            }
+            return (WidgetSelectorAction::Changed, Some(*i));
+        }
 
-        match key.code {
+        let action = match key.code {
             KeyCode::Char('s') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 WidgetSelectorAction::Save
             }
@@ -226,7 +244,7 @@ impl WidgetSelector {
                         && *kind != WidgetKind::Filters
                         && !widgets.can_add_panel()
                     {
-                        return WidgetSelectorAction::Noop;
+                        return (WidgetSelectorAction::Noop, None);
                     }
                     widgets.toggle(kind);
                     WidgetSelectorAction::Changed
@@ -241,32 +259,9 @@ impl WidgetSelector {
                 self.add_filename_buf.clear();
                 WidgetSelectorAction::Noop
             }
-            KeyCode::Char('d') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                if self.cursor < item_count
-                    && let WidgetKind::Custom(i) = &all_kinds[self.cursor]
-                {
-                    widgets.remove_custom(*i);
-                    if self.cursor > 0 && self.cursor >= item_count - 1 {
-                        self.cursor -= 1;
-                    }
-                    return WidgetSelectorAction::Changed;
-                }
-                WidgetSelectorAction::Noop
-            }
-            KeyCode::Delete => {
-                if self.cursor < item_count
-                    && let WidgetKind::Custom(i) = &all_kinds[self.cursor]
-                {
-                    widgets.remove_custom(*i);
-                    if self.cursor > 0 && self.cursor >= item_count - 1 {
-                        self.cursor -= 1;
-                    }
-                    return WidgetSelectorAction::Changed;
-                }
-                WidgetSelectorAction::Noop
-            }
             _ => WidgetSelectorAction::Noop,
-        }
+        };
+        (action, None)
     }
 
     fn handle_add_key(

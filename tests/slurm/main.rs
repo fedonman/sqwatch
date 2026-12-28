@@ -535,6 +535,78 @@ fn dashboard_routes_arrow_keys_to_help_the_table_or_the_focused_panel() {
 }
 
 #[test]
+fn deleting_custom_widgets_keeps_the_remaining_logs_and_focus() {
+    use sqwatch::views::widget_selector::CustomWidgetDef;
+    use std::{fs, io::Write, path::PathBuf, time::Duration};
+
+    with_slurm("ok", || {
+        let dir = PathBuf::from(std::env::var_os("HOME").unwrap());
+        let files = ["a.log", "b.log", "c.log"];
+        let mut layout = VisibleWidgets::default();
+        for name in files {
+            fs::write(dir.join(name), format!("{name}\n")).unwrap();
+            layout.custom.push(CustomWidgetDef {
+                title: name.into(),
+                filename: name.into(),
+                visible: true,
+            });
+        }
+        save_layout(&layout).unwrap();
+        let mut dashboard = Dashboard::new().unwrap();
+        dashboard.table.jobs[0].work_dir = Some(dir.to_str().unwrap().into());
+        dashboard.focus = FocusWidget::Custom(2);
+        let ctrl = |ch| KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL);
+        press(&mut dashboard, ctrl('w'));
+        // Skip the four built-ins and a.log.
+        for _ in 0..5 {
+            press(&mut dashboard, KeyCode::Down.into());
+        }
+
+        let append_to_all = || {
+            for name in files {
+                let mut file = fs::OpenOptions::new()
+                    .append(true)
+                    .open(dir.join(name))
+                    .unwrap();
+                writeln!(file, "{name}").unwrap();
+            }
+        };
+        let wait_for_logs = |dashboard: &mut Dashboard, names: &[&str], copies: usize| {
+            assert_eq!(dashboard.custom_widgets.len(), names.len());
+            let start = std::time::Instant::now();
+            for (i, pane) in dashboard.custom_widgets.iter_mut().enumerate() {
+                assert_eq!(pane.def_index, i);
+                assert_eq!(pane.title, names[i]);
+                assert_eq!(pane.filename, names[i]);
+                let expected = format!("{}\n", names[i]).repeat(copies);
+                while pane.content.len() < expected.len() && start.elapsed().as_secs() < 5 {
+                    pane.poll_updates();
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                assert_eq!(pane.content, expected);
+            }
+        };
+        wait_for_logs(&mut dashboard, &files, 1);
+        press(&mut dashboard, KeyCode::Delete.into());
+        assert_eq!(dashboard.custom_widgets[1].content, "c.log\n");
+        assert_eq!(dashboard.focus, FocusWidget::Custom(1));
+        append_to_all();
+        wait_for_logs(&mut dashboard, &["a.log", "c.log"], 2);
+
+        press(&mut dashboard, KeyCode::Up.into());
+        press(&mut dashboard, ctrl('d'));
+        assert_eq!(dashboard.custom_widgets[0].content, "c.log\nc.log\n");
+        assert_eq!(dashboard.focus, FocusWidget::Custom(0));
+        append_to_all();
+        wait_for_logs(&mut dashboard, &["c.log"], 3);
+
+        press(&mut dashboard, KeyCode::Delete.into());
+        assert!(dashboard.custom_widgets.is_empty());
+        assert_eq!(dashboard.focus, FocusWidget::Table);
+    });
+}
+
+#[test]
 fn split_keys_move_the_divider_and_save_it_with_the_layout() {
     with_slurm("ok", || {
         // A layout saved without a split still controls both panels at 80 columns.
