@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Switching jobs or clearing a log pane stops waiting for the old file, even if it appears later. [PR #99](https://github.com/fedonman/sqwatch/pull/99)
+- Log panes reload the new file after a rotation on Linux and macOS, even if it is as large as the old one. [PR #101](https://github.com/fedonman/sqwatch/pull/101)
 
 ## [0.4.0] - 2026-12-28
 

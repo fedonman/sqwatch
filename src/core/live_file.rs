@@ -73,6 +73,8 @@ struct IncrementalReader {
     /// the next read completes.
     partial: Vec<u8>,
     offset: u64,
+    #[cfg(unix)]
+    identity: Option<(u64, u64)>,
     /// The next read starts from the beginning of the file and replaces what
     /// the pane shows instead of adding to it.
     replace: bool,
@@ -188,6 +190,8 @@ impl IncrementalReader {
             poll_interval,
             partial: Vec::new(),
             offset: 0,
+            #[cfg(unix)]
+            identity: None,
             replace: true,
         }
     }
@@ -208,11 +212,19 @@ impl IncrementalReader {
     /// has not changed.
     fn read_new_content(&mut self) -> Result<(), SendError<io::Result<LogChunk>>> {
         let result = File::open(&self.target).and_then(|mut fh| {
-            // A truncated or rewritten log is shorter than what has already been
-            // read. Seeking past the end of a file is not an error, so without
-            // this check the read returns nothing and the pane keeps showing the
-            // content from before the truncation.
-            if fh.metadata()?.len() < self.offset {
+            // A rotated log can already be as long as the previous one. Check
+            // the identity of the open file in case the path changes again.
+            let metadata = fh.metadata()?;
+            #[cfg(unix)]
+            let rotated = {
+                use std::os::unix::fs::MetadataExt;
+                let id = (metadata.dev(), metadata.ino());
+                self.identity.replace(id).is_some_and(|prev| prev != id)
+            };
+            #[cfg(not(unix))]
+            let rotated = false;
+
+            if rotated || metadata.len() < self.offset {
                 self.offset = 0;
                 self.partial.clear();
                 self.replace = true;
@@ -366,6 +378,39 @@ mod tests {
         reader.read_new_content().unwrap();
         reader.read_new_content().unwrap();
         assert!(out.try_recv().is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_larger_rotated_log_replaces_the_pane_then_resumes_appending() {
+        let log = TempLog::with("old\n");
+        let (mut reader, out) = reader_for(&log.0);
+        reader.read_new_content().unwrap();
+        assert_eq!(out.try_recv().unwrap().unwrap(), replace("old\n"));
+
+        let next = TempLog::with("new\nmore\n");
+        fs::rename(&next.0, &log.0).unwrap();
+        reader.read_new_content().unwrap();
+        assert_eq!(out.try_recv().unwrap().unwrap(), replace("new\nmore\n"));
+
+        log.rewrite("new\nmore\ndone\n");
+        reader.read_new_content().unwrap();
+        assert_eq!(out.try_recv().unwrap().unwrap(), append("done\n"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_same_length_rotated_log_discards_partial_utf8() {
+        let log = TempLog::with("");
+        log.rewrite(b"caf\xC3");
+        let (mut reader, out) = reader_for(&log.0);
+        reader.read_new_content().unwrap();
+        assert_eq!(out.try_recv().unwrap().unwrap(), replace("caf"));
+
+        let next = TempLog::with("new\n");
+        fs::rename(&next.0, &log.0).unwrap();
+        reader.read_new_content().unwrap();
+        assert_eq!(out.try_recv().unwrap().unwrap(), replace("new\n"));
     }
 
     #[test]
