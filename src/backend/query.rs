@@ -198,7 +198,7 @@ pub fn decode_squeue_output(raw: &str, fmt: &str) -> Vec<Job> {
 
             let val = cell.trim().to_string();
             if val.is_empty()
-                || val == "N/A"
+                || (val == "N/A" && col_codes[idx] != "%j")
                 || (matches!(col_codes[idx], "%l" | "%L")
                     && matches!(val.as_str(), "UNLIMITED" | "INVALID" | "NOT_SET"))
             {

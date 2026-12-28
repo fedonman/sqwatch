@@ -44,6 +44,15 @@ fn empty_and_na_cells_are_unset() {
 }
 
 #[test]
+fn na_is_a_literal_job_name_but_an_unset_array_task_id() {
+    let raw = line(&["7", "N/A", "N/A"]);
+    let jobs = decode_squeue_output(&raw, &["%i", "%j", "%K"].join(FIELD_SEP));
+    assert_eq!(jobs[0].name, "N/A");
+    assert_eq!(jobs[0].array_task_id, None);
+    assert!(regex::Regex::new("^N/A$").unwrap().is_match(&jobs[0].name));
+}
+
+#[test]
 fn gpu_keeps_raw_resources_and_recognizes_missing_values() {
     let fmt = ["%i", "%b", "%j"].join(FIELD_SEP);
     for (cell, expected) in [
