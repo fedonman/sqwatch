@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Ctrl+X` previews the first few job IDs and sends every batch to `scancel` even if one fails. The result shows how many cancellations were confirmed and any errors. [PR #71](https://github.com/fedonman/sqwatch/pull/71)
 - The job table shows out-of-memory jobs in red like failures, preempted jobs in yellow like cancellations, and suspended jobs in purple. Only unknown states use grey. [PR #72](https://github.com/fedonman/sqwatch/pull/72)
 - You can edit username and job name filters anywhere in the pattern. The cursor stays visible in long patterns and lines up with Unicode text. `Ctrl+U` clears the field and `Ctrl+W` deletes the previous word. [PR #73](https://github.com/fedonman/sqwatch/pull/73)
+- `Ctrl+S` applies and saves the username or job name you are editing. An invalid pattern stays open for correction and leaves the saved filters untouched. [PR #74](https://github.com/fedonman/sqwatch/pull/74)
 
 ## [0.3.0] - 2026-10-01
 

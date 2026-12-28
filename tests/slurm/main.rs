@@ -13,7 +13,7 @@ use sqwatch::{
         query::{QueryParams, fetch_jobs},
     },
     core::{
-        config::{save_filters, save_layout},
+        config::{load_filters, save_filters, save_layout},
         input::Signal,
     },
     dashboard::{Dashboard, FocusWidget},
@@ -105,12 +105,16 @@ fn only_the_first_invocation_fails_when_requested() {
     });
 }
 
-/// Close the input channel after one key so the event loop returns after
-/// drawing the result, without sending an Esc that would dismiss the prompt.
 fn press(dashboard: &mut Dashboard, key: KeyEvent) -> String {
+    send(dashboard, Signal::Keyboard(key))
+}
+
+/// Close the input channel after one signal so the event loop returns after
+/// drawing the result, without sending an Esc that would dismiss the prompt.
+fn send(dashboard: &mut Dashboard, signal: Signal) -> String {
     let (tx, rx) = std::sync::mpsc::channel();
     dashboard.input.rx = rx;
-    tx.send(Signal::Keyboard(key)).unwrap();
+    tx.send(signal).unwrap();
     drop(tx);
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
     let err = dashboard.run(&mut terminal).unwrap_err();
@@ -122,6 +126,76 @@ fn press(dashboard: &mut Dashboard, key: KeyEvent) -> String {
         .iter()
         .map(|cell| cell.symbol())
         .collect()
+}
+
+#[test]
+fn ctrl_s_applies_and_saves_the_user_being_edited() {
+    with_slurm("ok", || {
+        save_layout(&VisibleWidgets {
+            filters: true,
+            ..VisibleWidgets::default()
+        })
+        .unwrap();
+        save_filters(&QueryParams {
+            user: Some("old".into()),
+            ..QueryParams::default()
+        })
+        .unwrap();
+        let mut dashboard = Dashboard::new().unwrap();
+        dashboard.focus = FocusWidget::Sidebar;
+        dashboard.refresh_secs = 60; // Only the edit should trigger a refresh.
+        assert!(dashboard.table.jobs.is_empty());
+        let hints = press(&mut dashboard, KeyCode::Enter.into());
+        assert!(hints.contains("Enter Apply"));
+        assert!(hints.contains("Ctrl+S Save"));
+        let ctrl = |ch| KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL);
+        press(&mut dashboard, ctrl('u'));
+        for ch in "alice".chars() {
+            press(&mut dashboard, KeyCode::Char(ch).into());
+        }
+        press(&mut dashboard, ctrl('s'));
+        assert!(!dashboard.filter_tree.is_editing());
+        assert_eq!(dashboard.params.user.as_deref(), Some("alice"));
+        assert_eq!(
+            load_filters().unwrap().unwrap().user.as_deref(),
+            Some("alice")
+        );
+
+        let start = std::time::Instant::now();
+        while dashboard.table.jobs.is_empty() {
+            assert!(start.elapsed().as_secs() < 5, "filter was not applied");
+            send(&mut dashboard, Signal::Timer);
+        }
+        assert_eq!(dashboard.table.jobs.len(), 1);
+        assert_eq!(dashboard.table.jobs[0].user, "alice");
+        assert_eq!(dashboard.notice, "Filter settings saved");
+    });
+}
+
+#[test]
+fn ctrl_s_leaves_an_invalid_job_name_open_without_saving() {
+    with_slurm("ok", || {
+        let mut dashboard = Dashboard::new().unwrap();
+        dashboard.visible_widgets.filters = true;
+        dashboard.focus = FocusWidget::Sidebar;
+        for key in [KeyCode::Down, KeyCode::Enter, KeyCode::Char('[')] {
+            press(&mut dashboard, key.into());
+        }
+        let save = KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL);
+        press(&mut dashboard, save);
+        assert!(dashboard.filter_tree.is_editing());
+        assert!(dashboard.params.name_pattern.is_none());
+        assert!(load_filters().unwrap().is_none());
+        assert!(dashboard.notice.contains("Invalid"));
+
+        press(&mut dashboard, KeyCode::Backspace.into());
+        press(&mut dashboard, KeyCode::Char('s').into());
+        press(&mut dashboard, save);
+        assert_eq!(
+            load_filters().unwrap().unwrap().name_pattern.as_deref(),
+            Some("s")
+        );
+    });
 }
 
 #[test]
