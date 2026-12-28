@@ -1075,8 +1075,8 @@ impl Dashboard {
     // ── Helpers ──────────────────────────────────────────────
 
     /// Copy text to the system clipboard via the OSC 52 escape sequence.
-    /// Works over SSH and inside tmux without requiring X11/Wayland.
-    /// Returns whether the escape sequence was actually written.
+    /// Returns true if stdout wrote and flushed the request. The terminal
+    /// and any multiplexer decide whether to accept it.
     fn copy_to_clipboard(&self, text: &str) -> bool {
         use std::io::Write;
         let encoded = BASE64.encode(text);

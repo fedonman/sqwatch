@@ -28,7 +28,7 @@ Use the [filter sidebar](#filter-sidebar) to narrow the queue by username, job n
 - **Log viewer.** Tail stdout and stderr logs in real time. Changes to the files are picked up automatically with the `notify` crate.
 - **Custom output widgets.** Add your own file-watching panels for any job output files. JSON is pretty-printed for you. See the [five-panel limit](#widget-selector).
 - **Widget layout.** Toggle individual panels on and off (filters, script, stdout, stderr, custom widgets) and save the layout you prefer.
-- **Clipboard support.** Copy job IDs or a widget's contents to the system clipboard with OSC 52, which works over SSH and inside tmux without X11 or Wayland.
+- **Clipboard support.** Copy job IDs or a widget's contents to your local clipboard when your terminal and any multiplexer [allow OSC 52 writes](#clipboard).
 - **Bulk actions.** Select jobs and press `Ctrl+X` to check the count and first few job IDs before cancelling. If a batch fails, sqwatch still sends the remaining batches to `scancel` and shows the errors. The confirmed count includes only jobs in successful batches.
 
 ## Requirements
@@ -110,6 +110,20 @@ Set `NO_COLOR` to any nonempty value to turn off colors throughout sqwatch, incl
 
 `sqwatch --help` prints usage and `sqwatch --version` prints the version, both without starting the UI. Any other argument is rejected.
 
+### Clipboard
+
+Press `i` in the job table to copy job IDs or `Ctrl+C` in a script, log or custom panel to copy its contents.
+A message like **Script contents copied** means sqwatch wrote the OSC 52 request to standard output and flushed it.
+sqwatch can't tell whether your clipboard changed.
+
+If pasting still gives you the old text, check that your local terminal supports OSC 52 and allows clipboard writes.
+This also applies over SSH, where sqwatch needs no X11 or Wayland connection.
+
+Inside tmux, run these checks from a shell in the session.
+
+- `tmux show-options -s set-clipboard` shows who can write. With `external`, tmux can use the clipboard in copy mode but ignores requests from sqwatch. With `on`, any program that can write to a pane can replace your clipboard. Enable this only if you trust those programs.
+- `tmux info | grep Ms:` checks whether tmux knows how to send clipboard writes to the outer terminal. If `Ms` is `[missing]`, follow the [tmux clipboard guide](https://github.com/tmux/tmux/wiki/Clipboard).
+
 ### Configuration
 
 Settings are stored in `~/.config/sqwatch/` (or `$XDG_CONFIG_HOME/sqwatch/`):
@@ -152,7 +166,7 @@ Press `Esc` on the job table to quit. Neither `q` nor `Ctrl+C` quits the app.
 | `g` | Group tasks by array or return to individual queue rows |
 | `Space` | Toggle selection on focused job |
 | `Ctrl+A` | Select / deselect all |
-| `i` | Copy full marked IDs in order, separated by commas, or the focused ID if nothing is marked. Array groups contribute their parent IDs. |
+| `i` | [Copy](#clipboard) full marked IDs in order, separated by commas, or the focused ID if nothing is marked. Array groups contribute their parent IDs. |
 | `Ctrl+X` | Cancel marked rows or, with no marks, the focused array group (`y` confirms, `n` or `Esc` backs out) |
 | `Ctrl+C` | Open column / sort configuration (also from the filter sidebar) |
 
@@ -196,7 +210,7 @@ To cancel individual tasks, keep the array expanded and mark those rows. Unmark 
 | `PageUp` / `PageDown` | Scroll ten lines |
 | `Ctrl+U` / `Ctrl+D` | Scroll ten lines (vim-style) |
 | `Shift+Up` / `Shift+Down` | Switch to previous/next job in the table |
-| `Ctrl+C` | Copy the widget's contents to the clipboard |
+| `Ctrl+C` | Copy the widget's contents to the [clipboard](#clipboard) |
 | `f` | Toggle follow mode, which keeps the view on the end of the file (log and custom widgets) |
 | `End` / `Home` | Jump to the end and follow, or to the top and stop following (log and custom widgets) |
 
