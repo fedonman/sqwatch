@@ -125,7 +125,7 @@ Press `?` in the app for a short summary. `Esc` on the job table is the only way
 | `Ctrl+U` / `Ctrl+W` (while editing) | Clear the field or delete the previous word |
 | `Enter` / `Esc` (while editing) | Apply the pattern, or discard the edit |
 | `Ctrl+R` (outside editing) | Clear all filters |
-| `Ctrl+S` | Save filter settings to disk |
+| `Ctrl+S` | Apply the current edit and save all filters to disk. An invalid regex stays open for correction and nothing is saved. |
 
 ### Column / Sort Configuration
 

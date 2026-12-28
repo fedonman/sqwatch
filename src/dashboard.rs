@@ -556,7 +556,13 @@ impl Dashboard {
             .filter(|j| j.state == JobState::Running)
             .count();
         let other = self.table.jobs.len() - pending - running;
-        render_statusbar(frame, area, (pending, running, other), &self.focus);
+        render_statusbar(
+            frame,
+            area,
+            (pending, running, other),
+            &self.focus,
+            self.filter_tree.is_editing(),
+        );
     }
 
     fn draw_titlebar(&self, frame: &mut Frame, area: Rect) {
@@ -854,6 +860,15 @@ impl Dashboard {
     fn on_sidebar_key(&mut self, key: KeyEvent) {
         match key.code {
             KeyCode::Char('s') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                // A pending refresh must leave the save result on screen.
+                self.pending_filter_apply = false;
+                if self.filter_tree.is_editing() {
+                    if !self.filter_tree.commit_edit(&mut self.params) {
+                        self.flash("Invalid regex. Filters not saved.".into(), 3);
+                        return;
+                    }
+                    self.submit_reload();
+                }
                 match save_filters(&self.params) {
                     Ok(_) => self.flash("Filter settings saved".into(), 3),
                     Err(e) => self.flash(format!("Failed to save filters: {}", e), 3),
@@ -1213,11 +1228,11 @@ fn help_lines() -> Vec<Line<'static>> {
         Line::raw(""),
         header("  Filter sidebar"),
         row("Up / Down", "Navigate"),
-        row("Enter", "Edit field / toggle item"),
+        row("Enter", "Edit or apply field / toggle item"),
         row("Left / Right", "Move within a filter"),
         row("Home / End", "Start / end of filter"),
         row("Ctrl+U / Ctrl+W", "Clear field / delete previous word"),
-        row("Ctrl+S", "Save filters"),
+        row("Ctrl+S", "Apply edit and save filters"),
         Line::raw(""),
         Line::from(Span::styled(
             "  Press any key to close",

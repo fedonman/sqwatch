@@ -288,6 +288,7 @@ pub fn render_statusbar(
     area: Rect,
     counts: (usize, usize, usize),
     focus: &FocusWidget,
+    editing_filter: bool,
 ) {
     let bar_style = Style::default().bg(BAR_BG);
 
@@ -303,7 +304,7 @@ pub fn render_statusbar(
         height: 1,
     };
 
-    // Global bindings (always shown)
+    // Global bindings
     let mut bindings: Vec<(&str, &str)> = vec![
         ("Esc", "Quit"),
         ("Tab", "Focus"),
@@ -318,7 +319,13 @@ pub fn render_statusbar(
             bindings.push(("Ctrl+C", "Columns"));
         }
         FocusWidget::Sidebar => {
-            bindings.push(("Enter", "Edit/Toggle"));
+            if editing_filter {
+                bindings.clear();
+                bindings.push(("Esc", "Discard"));
+                bindings.push(("Enter", "Apply"));
+            } else {
+                bindings.push(("Enter", "Edit/Toggle"));
+            }
             bindings.push(("Ctrl+S", "Save"));
         }
         FocusWidget::Script

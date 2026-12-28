@@ -308,30 +308,39 @@ impl FilterTree {
         }
     }
 
-    fn on_text_input(&mut self, key: KeyEvent, params: &mut QueryParams) -> FilterTreeAction {
+    /// Keep an invalid pattern open for correction without changing the active filter.
+    pub(crate) fn commit_edit(&mut self, params: &mut QueryParams) -> bool {
         let (input, pattern) = match self.focus {
-            Focus::UserField => (&mut self.user_input, &mut params.user),
-            Focus::NameField => (&mut self.name_input, &mut params.name_pattern),
-            Focus::SectionItem => return FilterTreeAction::Noop,
+            Focus::UserField => (&self.user_input, &mut params.user),
+            Focus::NameField => (&self.name_input, &mut params.name_pattern),
+            Focus::SectionItem => return false,
         };
+        if input.invalid {
+            return false;
+        }
+        *pattern = (!input.value.is_empty()).then(|| input.value.clone());
+        self.editing = false;
+        true
+    }
+
+    fn on_text_input(&mut self, key: KeyEvent, params: &mut QueryParams) -> FilterTreeAction {
         match key.code {
             KeyCode::Enter => {
-                if !input.invalid {
-                    *pattern = (!input.value.is_empty()).then(|| input.value.clone());
+                if self.commit_edit(params) {
+                    return FilterTreeAction::Applied;
                 }
-                self.editing = false;
-                FilterTreeAction::Applied
             }
             KeyCode::Esc => {
                 self.sync_from_params(params);
                 self.editing = false;
-                FilterTreeAction::Noop
             }
-            _ => {
-                input.edit(key);
-                FilterTreeAction::Noop
-            }
+            _ => match self.focus {
+                Focus::UserField => self.user_input.edit(key),
+                Focus::NameField => self.name_input.edit(key),
+                Focus::SectionItem => {}
+            },
         }
+        FilterTreeAction::Noop
     }
 
     fn toggle_current(
@@ -683,6 +692,9 @@ mod tests {
         }
         assert!(tree.user_input.invalid);
         assert_eq!(tree.user_input.value, "Jos[é");
+        assert_eq!(press(&mut tree, &mut params, Enter), FilterTreeAction::Noop);
+        assert!(tree.is_editing());
+        assert_eq!(params.user.as_deref(), Some("José"));
         assert_eq!(press(&mut tree, &mut params, Esc), FilterTreeAction::Noop);
         assert_eq!(tree.user_input.value, "José");
         assert!(!tree.user_input.invalid);
