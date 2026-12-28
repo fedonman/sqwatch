@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use ratatui::{
     Frame,
     layout::{Constraint, Rect},
@@ -36,11 +38,11 @@ impl JobTable {
 
     pub fn set_jobs(&mut self, data: Vec<Job>) {
         // Preserve marked selections across refreshes by remapping via job ID
-        let marked_ids: Vec<String> = self
+        let marked_ids: HashSet<&str> = self
             .marked
             .iter()
             .filter_map(|&i| self.jobs.get(i))
-            .map(|j| j.job_id.clone())
+            .map(|j| j.job_id.as_str())
             .collect();
 
         // Preserve cursor position by job ID
@@ -50,16 +52,14 @@ impl JobTable {
             .and_then(|i| self.jobs.get(i))
             .map(|j| j.job_id.clone());
 
-        self.jobs = data;
-
-        // Remap marked indices
-        self.marked = self
-            .jobs
+        // Keep cancellation order aligned with the refreshed table.
+        self.marked = data
             .iter()
             .enumerate()
-            .filter(|(_, j)| marked_ids.contains(&j.job_id))
+            .filter(|(_, j)| marked_ids.contains(j.job_id.as_str()))
             .map(|(i, _)| i)
             .collect();
+        self.jobs = data;
 
         // Restore cursor position
         if let Some(ref id) = focused_id
@@ -188,8 +188,9 @@ impl JobTable {
             .style(Style::default().bg(Color::Rgb(25, 15, 40)))
             .height(1);
 
+        let marked: HashSet<_> = self.marked.iter().copied().collect();
         let data_rows = self.jobs.iter().enumerate().map(|(i, job)| {
-            let is_marked = self.marked.contains(&i);
+            let is_marked = marked.contains(&i);
             let tint = state_color(job.state);
 
             let row_style = if is_marked {
@@ -306,5 +307,29 @@ fn state_color(s: JobState) -> Color {
         }
         JobState::Cancelled => Color::Rgb(200, 180, 50),
         _ => Color::Rgb(180, 180, 180),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refresh_tracks_marks_and_cursor_by_job_id() {
+        let job = |id: &str| Job {
+            job_id: id.into(),
+            ..Job::default()
+        };
+        let mut table = JobTable::new();
+        table.set_jobs(vec![job("1"), job("2"), job("3"), job("4")]);
+        table.mark_all();
+        table.advance();
+        table.flip_selection();
+        table.advance();
+
+        table.set_jobs(vec![job("5"), job("3"), job("2"), job("1")]);
+
+        assert_eq!(table.marked_job_ids(), ["3", "1"]);
+        assert_eq!(table.tbl_state.selected(), Some(1));
     }
 }
