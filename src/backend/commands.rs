@@ -123,26 +123,27 @@ pub fn parse_scontrol_kv(text: &str) -> HashMap<String, String> {
     out
 }
 
-pub async fn cancel_jobs(job_ids: Vec<String>) -> Result<()> {
-    if job_ids.is_empty() {
-        return Ok(());
-    }
+#[derive(Debug, Default)]
+pub struct CancelReport {
+    /// IDs in successful batches. A failed batch may still cancel some jobs.
+    pub confirmed: usize,
+    pub errors: Vec<String>,
+}
 
-    let batch_limit = 200;
-    for batch in job_ids.chunks(batch_limit) {
-        let output = run_cmd("scancel", batch.to_vec()).await?;
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            let msg = if stderr.trim().is_empty() {
-                format!("scancel exited with code {}", output.status)
-            } else {
-                format!("scancel: {}", stderr.trim())
-            };
-            color_eyre::eyre::bail!(msg);
-        }
+pub async fn cancel_jobs(job_ids: Vec<String>) -> CancelReport {
+    let mut report = CancelReport::default();
+    for (i, batch) in job_ids.chunks(200).enumerate() {
+        let error = match run_cmd("scancel", batch.to_vec()).await {
+            Ok(out) if out.status.success() => {
+                report.confirmed += batch.len();
+                continue;
+            }
+            Ok(out) => failure_message("scancel", &out),
+            Err(e) => format!("failed to run scancel: {e}"),
+        };
+        report.errors.push(format!("Batch {}: {error}", i + 1));
     }
-
-    Ok(())
+    report
 }
 
 pub async fn list_partitions() -> Result<Vec<String>> {

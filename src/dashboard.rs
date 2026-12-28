@@ -6,7 +6,7 @@ use ratatui::{
     layout::Rect,
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Clear, Paragraph},
+    widgets::{Block, Borders, Clear, Paragraph, Wrap},
 };
 use std::time::{Duration, Instant};
 use tokio::runtime::Runtime;
@@ -74,7 +74,7 @@ pub struct Dashboard {
     pub visible_fields: Vec<JobField>,
     pub sort_fields: Vec<OrderedField>,
     pub login_user: String,
-    confirming_cancel: bool,
+    pending_cancel: Vec<String>,
     show_help: bool,
     job_detail_resolver: JobDetailResolver,
     job_fetcher: JobFetcher,
@@ -199,7 +199,7 @@ impl Dashboard {
             visible_fields,
             sort_fields,
             login_user: std::env::var("USER").unwrap_or_else(|_| "unknown".to_string()),
-            confirming_cancel: false,
+            pending_cancel: Vec::new(),
             show_help: false,
             job_detail_resolver: JobDetailResolver::new(),
             job_fetcher: JobFetcher::new(),
@@ -311,7 +311,8 @@ impl Dashboard {
             } else {
                 self.flash(format!("Filters cleared ({} jobs shown)", remaining), 3);
             }
-        } else if !stats.is_empty() {
+        } else if !stats.is_empty() && self.notice_expires.is_none_or(|t| t <= Instant::now()) {
+            // A refresh after cancellation must leave its result on screen.
             let remaining = jobs.len();
             let pct = if total > 0 {
                 (remaining as f64 / total as f64) * 100.0
@@ -437,8 +438,8 @@ impl Dashboard {
             self.field_sel.render(frame, r);
         }
 
-        if self.confirming_cancel {
-            let r = popup_rect(frame.area(), 45, 25);
+        if !self.pending_cancel.is_empty() {
+            let r = popup_rect(frame.area(), 60, 25);
             self.draw_cancel_confirm(frame, r);
         }
 
@@ -571,15 +572,11 @@ impl Dashboard {
     fn draw_cancel_confirm(&self, frame: &mut Frame, area: Rect) {
         frame.render_widget(Clear, area);
 
-        let n = self.table.marked_job_ids().len();
-        let msg = if n == 0 {
-            "No jobs selected for cancellation.".to_string()
-        } else {
-            format!(
-                "Are you sure you want to cancel {} selected job(s)? (y/n)",
-                n
-            )
-        };
+        let count = self.pending_cancel.len();
+        let preview = self.pending_cancel[..count.min(3)].join(", ");
+        let more = if count > 3 { ", …" } else { "" };
+        let noun = if count == 1 { "job" } else { "jobs" };
+        let msg = format!("Cancel {count} selected {noun}? (y/n)\n{preview}{more}");
 
         let blk = Block::default()
             .title(Line::from(" \u{25c6} Confirm Cancel \u{25c6} ").centered())
@@ -591,6 +588,7 @@ impl Dashboard {
         let widget = Paragraph::new(msg)
             .style(Style::default().fg(Color::Rgb(255, 170, 50)))
             .block(blk)
+            .wrap(Wrap { trim: true })
             .centered();
 
         frame.render_widget(widget, area);
@@ -659,13 +657,10 @@ impl Dashboard {
         }
 
         // ── Popup-level dispatch (highest priority) ──
-        if self.confirming_cancel {
+        if !self.pending_cancel.is_empty() {
             match key.code {
-                KeyCode::Char('y') => {
-                    self.do_cancel();
-                    self.confirming_cancel = false;
-                }
-                KeyCode::Char('n') | KeyCode::Esc => self.confirming_cancel = false,
+                KeyCode::Char('y') => self.do_cancel(),
+                KeyCode::Char('n') | KeyCode::Esc => self.pending_cancel.clear(),
                 _ => {}
             }
             return;
@@ -820,7 +815,11 @@ impl Dashboard {
                 }
             }
             (KeyModifiers::CONTROL, KeyCode::Char('x')) => {
-                self.confirming_cancel = true;
+                // Refreshes can change the table while the prompt is open.
+                self.pending_cancel = self.table.marked_job_ids();
+                if self.pending_cancel.is_empty() {
+                    self.flash("No jobs selected for cancellation.".into(), 3);
+                }
             }
             _ => {}
         }
@@ -1143,16 +1142,24 @@ impl Dashboard {
     }
 
     fn do_cancel(&mut self) {
-        let ids = self.table.marked_job_ids();
+        let ids = std::mem::take(&mut self.pending_cancel);
         let count = ids.len();
-        match self.rt.block_on(cancel_jobs(ids)) {
-            Ok(_) => {
-                self.submit_reload();
-                self.flash(format!("Cancelled {} job(s), refreshing...", count), 3);
-            }
-            Err(e) => {
-                self.flash(format!("Cancel failed: {}", e), 5);
-            }
+        let report = self.rt.block_on(cancel_jobs(ids));
+        self.submit_reload();
+        if report.errors.is_empty() {
+            self.flash(
+                format!("Cancelled {} job(s), refreshing...", report.confirmed),
+                3,
+            );
+        } else {
+            self.flash(
+                format!(
+                    "{} of {count} cancellations confirmed. {}",
+                    report.confirmed,
+                    report.errors.join(" | ")
+                ),
+                10,
+            );
         }
     }
 }
