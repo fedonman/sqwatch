@@ -1,6 +1,14 @@
 # sqwatch documentation
 
-Watch the [82-second tour](public/demos/overview.gif), browse the [feature recordings](public/demos/) or open the [keyboard reference](src/content/docs/shortcuts.md).
+Start with the [82-second tour](public/demos/overview.gif) or browse the [feature demos](public/demos/).
+
+| Topic | Guides |
+| --- | --- |
+| Getting started | [Installation](src/content/docs/install.md) · [Live queue](src/content/docs/queue.md) · [Keyboard shortcuts](src/content/docs/shortcuts.md) |
+| Managing jobs | [Filters](src/content/docs/filters.md) · [Columns and sorting](src/content/docs/sort.md) · [Arrays](src/content/docs/arrays.md) · [Cancellation](src/content/docs/cancel.md) |
+| Scheduling | [Start estimates](src/content/docs/priority.md) · [Dependencies](src/content/docs/dependency.md) · [GPU requests](src/content/docs/gpu.md) · [Time remaining](src/content/docs/time.md) |
+| Output | [Scripts](src/content/docs/scripts.md) · [Live logs](src/content/docs/logs.md) · [Custom files](src/content/docs/metrics.md) |
+| Preferences | [Panels](src/content/docs/panels.md) · [Panel width](src/content/docs/resize.md) · [Settings and clipboard](src/content/docs/settings.md) |
 
 ## Run the site
 
