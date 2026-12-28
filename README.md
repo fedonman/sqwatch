@@ -108,11 +108,20 @@ Press `?` in the app for a short summary. `Esc` on the job table is the only way
 | Key | Action |
 |-----|--------|
 | `Up` / `Down` | Navigate job list |
+| `Enter` | Show the focused job's cached `scontrol show job` details |
 | `g` | Group tasks by array or return to individual queue rows |
 | `Space` | Toggle selection on focused job |
 | `Ctrl+A` | Select / deselect all |
 | `Ctrl+X` | Cancel marked rows or, with no marks, the focused array group (`y` confirms, `n` or `Esc` backs out) |
 | `Ctrl+C` | Open column / sort configuration (also from the filter sidebar) |
+
+### Job Details
+
+Press `Enter` on a job to see its state, reason, dependency, time limit and other common fields first, followed by the remaining fields alphabetically.
+The popup shows a snapshot from the last successful `scontrol` lookup. Refreshing the queue does not refresh these details.
+On an array group, press `g` to expand it and choose a task first.
+
+Long values wrap. Scroll with `Up` / `Down` or `PageUp` / `PageDown`, jump with `Home` / `End`, and close with `Esc` or `Enter`.
 
 ### Job Arrays
 
@@ -214,6 +223,7 @@ src/
 └── views/
     ├── mod.rs
     ├── chrome.rs           # Titlebar, statusbar, and layout framing
+    ├── job_detail.rs       # Scrollable popup for cached scontrol fields
     ├── job_table.rs        # Job list table with selection and sorting
     ├── filter_tree.rs      # Persistent filter sidebar with regex text fields and checkbox lists
     ├── fields.rs           # Column and sort configuration dialog

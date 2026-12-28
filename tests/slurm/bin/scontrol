@@ -1,3 +1,8 @@
 #!/bin/sh
 . "${0%/*}/common.sh"
+if [ "$3" = 1002 ]; then
+    IFS= read -r line < "${0%/*}/../../fixtures/scontrol_pending.txt"
+    printf '%s\n' "$line"
+    exit 0
+fi
 echo "JobId=$3 JobName=train_model JobState=RUNNING WorkDir=$HOME Command=$HOME/run.sh StdOut=$HOME/train.out StdErr=$HOME/train.err"

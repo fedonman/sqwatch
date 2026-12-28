@@ -317,6 +317,68 @@ fn send(dashboard: &mut Dashboard, signal: Signal) -> String {
         .collect()
 }
 
+fn wait_for_details(dashboard: &mut Dashboard) -> String {
+    let start = std::time::Instant::now();
+    loop {
+        assert!(start.elapsed().as_secs() < 5, "details did not load");
+        let screen = send(dashboard, Signal::Timer);
+        if !screen.contains("Loading job details") {
+            return screen;
+        }
+    }
+}
+
+#[test]
+fn enter_keeps_the_requested_job_when_a_refresh_changes_focus() {
+    with_slurm("ok", || {
+        let mut dashboard = Dashboard::new().unwrap();
+        dashboard.table.advance();
+        let loading = press(&mut dashboard, KeyCode::Enter.into());
+        assert!(loading.contains("Job 1002 (as of last refresh)"));
+        assert!(loading.contains("Loading job details"));
+        dashboard
+            .table
+            .set_jobs(vec![dashboard.table.jobs[0].clone()]);
+        let ready = wait_for_details(&mut dashboard);
+        assert!(ready.contains("Job 1002 (as of last refresh)"));
+        assert!(ready.contains("afterok:1001"));
+        let bottom = press(&mut dashboard, KeyCode::End.into());
+        assert!(bottom.contains("/scratch/Smith Lab/preprocess.out"));
+        assert!(!bottom.contains("afterok:1001"));
+        press(&mut dashboard, KeyCode::Char(' ').into());
+        assert!(dashboard.table.marked.is_empty());
+        assert!(press(&mut dashboard, KeyCode::Home.into()).contains("afterok:1001"));
+        assert_eq!(calls("scontrol"), [["show", "job", "1002", "-o"]]);
+        let closed = press(&mut dashboard, KeyCode::Esc.into());
+        assert!(!closed.contains("as of last refresh"));
+        assert!(dashboard.alive);
+    });
+}
+
+#[test]
+fn failed_details_are_visible_and_reopening_uses_the_cached_failure() {
+    with_slurm("fail-scontrol", || {
+        let mut dashboard = Dashboard::new().unwrap();
+        press(&mut dashboard, KeyCode::Enter.into());
+        assert!(wait_for_details(&mut dashboard).contains("Job details unavailable"));
+        press(&mut dashboard, KeyCode::Enter.into());
+        assert!(press(&mut dashboard, KeyCode::Enter.into()).contains("Job details unavailable"));
+        assert_eq!(calls("scontrol").len(), 1);
+    });
+}
+
+#[test]
+fn enter_on_an_array_group_or_an_empty_table_does_not_request_details() {
+    with_slurm("arrays", || {
+        let mut dashboard = Dashboard::new().unwrap();
+        dashboard.table.toggle_arrays().unwrap();
+        assert!(press(&mut dashboard, KeyCode::Enter.into()).contains("expand the array"));
+        dashboard.table.set_jobs(Vec::new());
+        assert!(press(&mut dashboard, KeyCode::Enter.into()).contains("No job selected"));
+        assert!(calls("scontrol").is_empty());
+    });
+}
+
 #[test]
 fn split_keys_move_the_divider_and_save_it_with_the_layout() {
     with_slurm("ok", || {

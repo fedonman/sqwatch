@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 /// A key in `scontrol` output: a word ending in `=`, at the start of the text
 /// or after whitespace. Everything up to the next key is the value.
 static SCONTROL_KEY: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?:^|\s)([A-Za-z][A-Za-z0-9_:]*)=").unwrap());
+    LazyLock::new(|| Regex::new(r"(?:^|\s)([A-Za-z][A-Za-z0-9_:/]*)=").unwrap());
 
 pub fn check_slurm_available() -> Result<()> {
     use std::process::Command as StdCommand;
@@ -72,6 +72,7 @@ pub struct JobDetail {
     pub stderr_file: Option<String>,
     pub command: Option<String>,
     pub work_dir: Option<String>,
+    pub all: HashMap<String, String>,
 }
 
 /// Run `scontrol show job <id> -o` and parse the key=value output.
@@ -95,14 +96,14 @@ pub fn scontrol_show_job(job_id: &str) -> Option<JobDetail> {
         stderr_file: kv.get("StdErr").cloned(),
         command: kv.get("Command").cloned(),
         work_dir: kv.get("WorkDir").cloned(),
+        all: kv,
     })
 }
 
 /// Parse scontrol's space-separated `Key=Value` output into a map.
 ///
 /// Values run from the `=` to the start of the next key rather than to the
-/// next space, so paths containing spaces survive. All four values sqwatch
-/// keeps are user-controlled paths.
+/// next space, so paths containing spaces survive.
 pub fn parse_scontrol_kv(text: &str) -> HashMap<String, String> {
     let keys: Vec<_> = SCONTROL_KEY.captures_iter(text).collect();
     let mut out = HashMap::with_capacity(keys.len());
