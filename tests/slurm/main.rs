@@ -648,7 +648,12 @@ fn dashboard_routes_arrow_keys_to_help_the_table_or_the_focused_panel() {
         let mut dashboard = Dashboard::new().unwrap();
         let help = press(&mut dashboard, Char('?').into());
         assert!(help.contains("Keybindings"));
-        let closed = press(&mut dashboard, Down.into());
+        assert!(help.contains("Global"));
+        let scrolled = press(&mut dashboard, Down.into());
+        assert!(scrolled.contains("Keybindings"));
+        assert!(!scrolled.contains("Global"));
+        assert!(press(&mut dashboard, Up.into()).contains("Global"));
+        let closed = press(&mut dashboard, Esc.into());
         assert!(!closed.contains("Keybindings"));
         assert_eq!(dashboard.table.tbl_state.selected(), Some(0));
         press(&mut dashboard, Down.into());
@@ -665,6 +670,40 @@ fn dashboard_routes_arrow_keys_to_help_the_table_or_the_focused_panel() {
         assert_eq!(dashboard.focus, FocusWidget::Script);
         press(&mut dashboard, Esc.into());
         assert_eq!(dashboard.focus, FocusWidget::Table);
+    });
+}
+
+#[test]
+fn help_reaches_the_last_filter_shortcut_at_80x24_and_refits_after_resize() {
+    use KeyCode::*;
+
+    with_slurm("ok", || {
+        let mut dashboard = Dashboard::new().unwrap();
+        let top = press(&mut dashboard, Char('?').into());
+        assert!(top.contains("Esc close"));
+        assert!(!top.contains("Filter sidebar"));
+
+        let bottom = press(&mut dashboard, PageDown.into());
+        assert!(bottom.contains("Log / custom panels only"));
+        assert!(bottom.contains("Toggle follow"));
+        assert!(bottom.contains("Filter sidebar"));
+        assert!(bottom.contains("Clear field / delete previous word"));
+        assert!(bottom.contains("Apply edit and save filters"));
+        assert!(bottom.contains("Esc close"));
+
+        assert!(press(&mut dashboard, PageUp.into()).contains("Global"));
+        assert!(press(&mut dashboard, End.into()).contains("Filter sidebar"));
+        assert!(press(&mut dashboard, Home.into()).contains("Global"));
+        press(&mut dashboard, End.into());
+        let mut large = Terminal::new(TestBackend::new(120, 50)).unwrap();
+        large.draw(|frame| dashboard.draw(frame)).unwrap();
+        let resized = send(&mut dashboard, Signal::TermResize(80, 24));
+        assert!(resized.contains("Global"));
+
+        press(&mut dashboard, End.into());
+        assert!(!press(&mut dashboard, Esc.into()).contains("Keybindings"));
+        assert!(press(&mut dashboard, Char('?').into()).contains("Global"));
+        assert!(!press(&mut dashboard, Char('?').into()).contains("Keybindings"));
     });
 }
 

@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Unix, saving configuration limits access to the owner and preserves stricter owner permissions. [PR #127](https://github.com/fedonman/sqwatch/pull/127)
 - The changelog check compares Unreleased bullets against the pull request base and allows dated release promotions. [PR #129](https://github.com/fedonman/sqwatch/pull/129)
 - Release validation now rejects missing or empty notes before publishing to crates.io. [PR #131](https://github.com/fedonman/sqwatch/pull/131)
+- Keyboard help scrolls on short terminals and keeps the close shortcut visible. [PR #133](https://github.com/fedonman/sqwatch/pull/133)
 
 ## [0.4.0] - 2026-12-28
 

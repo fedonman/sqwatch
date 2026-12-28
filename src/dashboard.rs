@@ -82,7 +82,7 @@ pub struct Dashboard {
     pub sort_fields: Vec<OrderedField>,
     pub login_user: String,
     pending_cancel: CancelTargets,
-    show_help: bool,
+    help: Option<HelpPopup>,
     detail_popup: Option<JobDetailPopup>,
     pending_lookup: Option<PendingLookup>,
     job_detail_resolver: JobDetailResolver,
@@ -210,7 +210,7 @@ impl Dashboard {
             sort_fields,
             login_user: login_user.unwrap_or_else(|| "unknown".into()),
             pending_cancel: CancelTargets::default(),
-            show_help: false,
+            help: None,
             detail_popup: None,
             pending_lookup: None,
             job_detail_resolver: JobDetailResolver::new(),
@@ -451,9 +451,8 @@ impl Dashboard {
             self.draw_cancel_confirm(frame, r);
         }
 
-        if self.show_help {
-            let r = popup_rect(frame.area(), 60, 85);
-            self.draw_help(frame, r);
+        if let Some(help) = &mut self.help {
+            help.render(frame, popup_rect(frame.area(), 75, 85));
         }
     }
 
@@ -601,20 +600,6 @@ impl Dashboard {
         frame.render_widget(widget, area);
     }
 
-    fn draw_help(&self, frame: &mut Frame, area: Rect) {
-        frame.render_widget(Clear, area);
-
-        let block = Block::default()
-            .title(Line::from(" \u{25c6} Keybindings \u{25c6} ").centered())
-            .borders(Borders::ALL)
-            .border_type(ratatui::widgets::BorderType::Rounded)
-            .border_style(Style::default().fg(THEME.accent))
-            .style(Style::default().bg(THEME.popup_bg));
-
-        let widget = Paragraph::new(help_lines()).block(block);
-        frame.render_widget(widget, area);
-    }
-
     // ── Input handling ───────────────────────────────────────
 
     fn process_input(&mut self) -> Result<()> {
@@ -657,9 +642,16 @@ impl Dashboard {
     }
 
     fn on_keypress(&mut self, key: KeyEvent) {
-        // ── Help overlay (modal, any key dismisses) ──
-        if self.show_help {
-            self.show_help = false;
+        if let Some(help) = &mut self.help {
+            match key.code {
+                KeyCode::Up => help.offset = help.offset.saturating_sub(1),
+                KeyCode::Down => help.offset = help.offset.saturating_add(1),
+                KeyCode::PageUp => help.offset = help.offset.saturating_sub(help.page),
+                KeyCode::PageDown => help.offset = help.offset.saturating_add(help.page),
+                KeyCode::Home => help.offset = 0,
+                KeyCode::End => help.offset = u16::MAX,
+                _ => self.help = None,
+            }
             return;
         }
 
@@ -802,7 +794,7 @@ impl Dashboard {
                 return;
             }
             (_, KeyCode::Char('?')) => {
-                self.show_help = true;
+                self.help = Some(HelpPopup::default());
                 return;
             }
             _ => {}
@@ -1250,6 +1242,30 @@ impl Dashboard {
     }
 }
 
+#[derive(Default)]
+struct HelpPopup {
+    offset: u16,
+    page: u16,
+}
+
+impl HelpPopup {
+    fn render(&mut self, frame: &mut Frame, area: Rect) {
+        frame.render_widget(Clear, area);
+        let block = Block::bordered()
+            .title(Line::from(" \u{25c6} Keybindings \u{25c6} ").centered())
+            .title_bottom(" Esc close · ↑↓ scroll · PgUp/PgDn · Home/End ")
+            .border_type(ratatui::widgets::BorderType::Rounded)
+            .border_style(Style::default().fg(THEME.accent))
+            .style(Style::default().bg(THEME.popup_bg));
+        let inner = block.inner(area);
+        let widget = Paragraph::new(help_lines()).wrap(Wrap { trim: false });
+        self.page = inner.height;
+        let rows = widget.line_count(inner.width) as u16;
+        self.offset = self.offset.min(rows.saturating_sub(self.page));
+        frame.render_widget(widget.block(block).scroll((self.offset, 0)), area);
+    }
+}
+
 /// Build the keybinding reference shown in the help overlay.
 fn help_lines() -> Vec<Line<'static>> {
     let header = |t: &'static str| {
@@ -1268,7 +1284,6 @@ fn help_lines() -> Vec<Line<'static>> {
     };
 
     vec![
-        Line::raw(""),
         header("  Global"),
         row("Tab / Shift+Tab", "Cycle focus between panels"),
         row("Ctrl+W", "Widget layout"),
@@ -1286,12 +1301,16 @@ fn help_lines() -> Vec<Line<'static>> {
         row("Ctrl+X", "Cancel selected jobs"),
         row("Ctrl+C", "Column configuration"),
         Line::raw(""),
-        header("  Log / script panels"),
+        header("  Script / log / custom panels"),
         row("Up/Dn PgUp/PgDn", "Scroll"),
         row("Ctrl+U / Ctrl+D", "Page up / down"),
-        row("f / End / Home", "Follow / jump to bottom / top"),
         row("Shift+Up/Down", "Switch to prev / next job"),
         row("Ctrl+C", "Copy panel contents"),
+        Line::raw(""),
+        header("  Log / custom panels only"),
+        row("f", "Toggle follow"),
+        row("End", "Jump to bottom and follow"),
+        row("Home", "Jump to top and stop following"),
         Line::raw(""),
         header("  Filter sidebar"),
         row("Up / Down", "Navigate"),
@@ -1300,11 +1319,6 @@ fn help_lines() -> Vec<Line<'static>> {
         row("Home / End", "Start / end of filter"),
         row("Ctrl+U / Ctrl+W", "Clear field / delete previous word"),
         row("Ctrl+S", "Apply edit and save filters"),
-        Line::raw(""),
-        Line::from(Span::styled(
-            "  Press any key to close",
-            Style::default().fg(THEME.dim_text),
-        )),
     ]
 }
 
