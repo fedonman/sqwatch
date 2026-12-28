@@ -126,6 +126,37 @@ fn saved_user_and_name_patterns_work_with_both_columns_hidden() {
 }
 
 #[test]
+fn startup_filter_keeps_probe_warnings_visible() {
+    with_slurm("fail-sinfo", || {
+        let screen = first_frame_with_saved_user_regex();
+        assert!(screen.contains("no partitions (sinfo: controller unavailable)"));
+        assert!(screen.contains("no nodes (sinfo: controller unavailable)"));
+    });
+}
+
+#[test]
+fn startup_filter_shows_percentage_without_warnings() {
+    with_slurm("ok", || {
+        let screen = first_frame_with_saved_user_regex();
+        assert!(screen.contains("Filtered: 1/3 total (33.3%)"));
+    });
+}
+
+fn first_frame_with_saved_user_regex() -> String {
+    save_filters(&QueryParams {
+        user: Some("^bob$".into()),
+        ..QueryParams::default()
+    })
+    .unwrap();
+    let mut dashboard = Dashboard::new().unwrap();
+    assert_eq!(dashboard.table.jobs.len(), 1);
+    assert_eq!(dashboard.table.jobs[0].user, "bob");
+    let mut terminal = Terminal::new(TestBackend::new(160, 24)).unwrap();
+    terminal.draw(|frame| dashboard.draw(frame)).unwrap();
+    terminal.backend().to_string()
+}
+
+#[test]
 fn a_dot_in_the_login_does_not_match_another_account() {
     with_slurm_env("ok", &[("USER", "a.ice")], || {
         let dashboard = Dashboard::new().unwrap();
