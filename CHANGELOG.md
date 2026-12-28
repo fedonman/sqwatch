@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Press `Enter` on a pending job to see the scheduler's estimated start time and a breakdown of its priority by factor. [PR #82](https://github.com/fedonman/sqwatch/pull/82)
 - Test keyboard shortcuts for filters, columns, widgets and output panes, and check where the cursor lands when a job disappears. [PR #83](https://github.com/fedonman/sqwatch/pull/83)
 - Add keywords, categories and a homepage for crates.io. `cargo-deny` checks dependencies daily, and Dependabot checks for Cargo and GitHub Actions updates weekly. [PR #84](https://github.com/fedonman/sqwatch/pull/84)
+- Install sqwatch without Rust using prebuilt Linux and macOS binaries for x86_64 and ARM64. GitHub Releases include SHA-256 checksums for all four archives. [PR #92](https://github.com/fedonman/sqwatch/pull/92)
 
 ### Changed
 
