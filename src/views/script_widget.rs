@@ -22,6 +22,7 @@ pub struct ScriptWidget {
     pub job_name: Option<String>,
     pub body: String,
     pub scroll_pos: usize,
+    max_scroll: usize,
     pub path: Option<String>,
     pub has_bat: bool,
     content_rx: Option<Receiver<String>>,
@@ -41,6 +42,7 @@ impl ScriptWidget {
             job_name: None,
             body: String::new(),
             scroll_pos: 0,
+            max_scroll: 0,
             path: None,
             has_bat: detect_bat(),
             content_rx: None,
@@ -54,6 +56,7 @@ impl ScriptWidget {
         self.path = None;
         self.body.clear();
         self.scroll_pos = 0;
+        self.max_scroll = 0;
         self.loading = true;
         self.content_rx = None;
     }
@@ -107,9 +110,7 @@ impl ScriptWidget {
     }
 
     pub fn scroll_down(&mut self) {
-        if self.scroll_pos < self.max_scroll() {
-            self.scroll_pos += 1;
-        }
+        self.scroll_pos = self.scroll_pos.saturating_add(1).min(self.max_scroll);
     }
 
     pub fn page_up(&mut self) {
@@ -117,13 +118,7 @@ impl ScriptWidget {
     }
 
     pub fn page_down(&mut self) {
-        self.scroll_pos = (self.scroll_pos + 10).min(self.max_scroll());
-    }
-
-    /// How far the pane scrolls. `Paragraph::scroll` takes a `u16`, so a long
-    /// script stops there instead of wrapping back to the top.
-    fn max_scroll(&self) -> usize {
-        (self.body.lines().count() * 2).min(u16::MAX.into())
+        self.scroll_pos = self.scroll_pos.saturating_add(10).min(self.max_scroll);
     }
 
     pub fn ensure_job(&mut self, job_id: &str, job_name: &str) {
@@ -138,6 +133,7 @@ impl ScriptWidget {
         self.job_name = None;
         self.body.clear();
         self.scroll_pos = 0;
+        self.max_scroll = 0;
         self.loading = false;
         self.content_rx = None;
     }
@@ -183,13 +179,17 @@ impl ScriptWidget {
             return;
         }
 
-        let display = self.build_display_text();
-        let widget = Paragraph::new(display)
-            .block(block)
-            .wrap(Wrap { trim: false })
-            .scroll((u16::try_from(self.scroll_pos).unwrap_or(u16::MAX), 0));
-
-        frame.render_widget(widget, area);
+        let inner = block.inner(area);
+        let widget = Paragraph::new(self.build_display_text()).wrap(Wrap { trim: false });
+        // Measure the wrapped text before adding the block so borders don't count as rows.
+        let max_scroll = widget
+            .line_count(inner.width)
+            .saturating_sub(usize::from(inner.height))
+            .min(usize::from(u16::MAX));
+        let scroll_pos = self.scroll_pos.min(max_scroll);
+        frame.render_widget(widget.block(block).scroll((scroll_pos as u16, 0)), area);
+        self.max_scroll = max_scroll;
+        self.scroll_pos = scroll_pos;
     }
 
     pub fn handle_key(&mut self, key: KeyEvent) {
@@ -365,6 +365,21 @@ fn detect_bat() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ratatui::{Terminal, backend::TestBackend};
+
+    fn render(w: &mut ScriptWidget, width: u16, height: u16) -> Vec<String> {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal
+            .draw(|f| w.render_inline(f, f.area(), true))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        (1..height - 1)
+            .map(|y| {
+                let row: String = (1..width - 1).map(|x| buffer[(x, y)].symbol()).collect();
+                row.trim_end().to_owned()
+            })
+            .collect()
+    }
 
     #[test]
     fn bat_colors_can_mix_indexed_and_rgb_channels() {
@@ -381,9 +396,65 @@ mod tests {
     }
 
     #[test]
+    fn down_reaches_the_last_command_and_widening_the_pane_clamps_the_offset() {
+        let mut w = ScriptWidget::new();
+        w.job_id = Some("77".into());
+        w.has_bat = false;
+        w.body = format!(
+            "#!/bin/sh\nsrun train {}\necho DONE\n",
+            "--dataset=sample ".repeat(30)
+        );
+        render(&mut w, 20, 10);
+        for _ in 0..50 {
+            w.scroll_down();
+        }
+        assert_eq!(render(&mut w, 20, 10).last().unwrap(), "3 echo DONE");
+
+        assert_eq!(render(&mut w, 120, 10)[0], "1 #!/bin/sh");
+        assert_eq!(w.scroll_pos, 0);
+    }
+
+    #[test]
+    fn paging_a_short_script_keeps_both_lines_visible() {
+        let mut w = ScriptWidget::new();
+        w.job_id = Some("77".into());
+        w.has_bat = false;
+        w.body = "#!/bin/sh\necho DONE\n".into();
+        render(&mut w, 20, 10);
+        for key in [
+            KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE),
+            KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL),
+        ] {
+            w.handle_key(key);
+            assert_eq!(w.scroll_pos, 0);
+            assert_eq!(&render(&mut w, 20, 10)[..2], ["1 #!/bin/sh", "2 echo DONE"]);
+        }
+    }
+
+    #[test]
+    fn changing_jobs_resets_the_scroll_limit() {
+        let mut w = ScriptWidget::new();
+        w.job_id = Some("77".into());
+        w.has_bat = true;
+        w.body = "\x1b[31mcommand\x1b[0m\n".repeat(12);
+        render(&mut w, 10, 4);
+        w.page_down();
+        assert_eq!(w.scroll_pos, 10);
+        render(&mut w, 10, 12);
+        assert_eq!(w.scroll_pos, 2);
+
+        w.switch_job("78".into(), "next".into());
+        w.page_down();
+        assert_eq!(w.scroll_pos, 0);
+    }
+
+    #[test]
     fn a_long_script_stops_scrolling_where_the_pane_can_draw() {
         let mut w = ScriptWidget::new();
+        w.job_id = Some("77".into());
+        w.has_bat = false;
         w.body = "line\n".repeat(70_000);
+        render(&mut w, 20, 10);
         let ceiling = usize::from(u16::MAX);
 
         w.scroll_pos = ceiling - 5;
