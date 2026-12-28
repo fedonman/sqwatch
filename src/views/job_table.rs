@@ -224,6 +224,8 @@ impl JobTable {
                         JobField::CPUs => job.num_cpus.to_string(),
                         JobField::Gres => job.gres.clone().unwrap_or_else(|| "-".into()),
                         JobField::Time => job.time.clone(),
+                        JobField::TimeLimit => job.time_limit.clone().unwrap_or_else(|| "-".into()),
+                        JobField::TimeLeft => job.time_left.clone().unwrap_or_else(|| "-".into()),
                         JobField::Memory => job.min_memory.clone(),
                         JobField::Account => job.account.clone().unwrap_or_else(|| "-".into()),
                         JobField::Priority => job
@@ -317,6 +319,34 @@ fn state_color(s: JobState) -> Color {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn limit_and_left_show_full_durations_or_dashes() {
+        use crate::backend::query::{FIELD_SEP, decode_squeue_output};
+        use ratatui::{Terminal, backend::TestBackend};
+
+        let mut table = JobTable::new();
+        let fmt = ["%M", "%l", "%L"].join(FIELD_SEP);
+        let raw = "4:32:10|12-00:00:00|11-19:27:50\n0:00|UNLIMITED|NOT_SET".replace('|', FIELD_SEP);
+        table.set_jobs(decode_squeue_output(&raw, &fmt));
+        let visible = [JobField::Time, JobField::TimeLimit, JobField::TimeLeft];
+        let mut terminal = Terminal::new(TestBackend::new(120, 6)).unwrap();
+        terminal
+            .draw(|f| table.render(f, f.area(), &visible, &[], true))
+            .unwrap();
+        let buf = terminal.backend().buffer();
+        let row = |y: u16| {
+            (1..buf.area.width - 1)
+                .map(|x| buf[(x, y)].symbol())
+                .collect::<String>()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        assert_eq!(row(1), "Time Limit Left");
+        assert!(row(2).ends_with("4:32:10 12-00:00:00 11-19:27:50"));
+        assert_eq!(row(3), "0:00 - -");
+    }
 
     #[test]
     fn gpu_shows_the_model_and_count_or_a_dash() {

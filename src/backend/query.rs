@@ -170,7 +170,11 @@ pub fn decode_squeue_output(raw: &str, fmt: &str) -> Vec<Job> {
             }
 
             let val = cell.trim().to_string();
-            if val.is_empty() || val == "N/A" {
+            if val.is_empty()
+                || val == "N/A"
+                || (matches!(col_codes[idx], "%l" | "%L")
+                    && matches!(val.as_str(), "UNLIMITED" | "INVALID" | "NOT_SET"))
+            {
                 continue;
             }
 
@@ -180,6 +184,8 @@ pub fn decode_squeue_output(raw: &str, fmt: &str) -> Vec<Job> {
                 "%u" => job.user = val,
                 "%T" => job.state = JobState::from_str(&val).unwrap_or(JobState::Unknown),
                 "%M" => job.time = val,
+                "%l" => job.time_limit = Some(val),
+                "%L" => job.time_left = Some(val),
                 "%D" => job.num_nodes = val.parse().unwrap_or(0),
                 "%N" => job.nodelist = Some(val),
                 "%C" => job.num_cpus = val.parse().unwrap_or(0),

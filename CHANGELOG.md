@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Integration tests run sqwatch against fake SLURM commands and check the arguments and call counts without a cluster. [PR #69](https://github.com/fedonman/sqwatch/pull/69)
 - Choose `GPU` in the `Ctrl+C` column picker to see per-node resources such as `gres:gpu:a100:2`. [PR #75](https://github.com/fedonman/sqwatch/pull/75)
+- Add `Limit` and `Left` with `Ctrl+C` to see each job's time limit and time remaining. [PR #76](https://github.com/fedonman/sqwatch/pull/76)
 
 ### Fixed
 
