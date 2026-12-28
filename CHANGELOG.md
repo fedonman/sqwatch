@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Startup warnings remain visible when a saved pattern filters the first queue results. [PR #119](https://github.com/fedonman/sqwatch/pull/119)
 - Startup reports invalid saved user and job name patterns and unknown states while keeping valid filters active. [PR #121](https://github.com/fedonman/sqwatch/pull/121)
 - The dashboard exits with an input error if its terminal worker stops. [PR #123](https://github.com/fedonman/sqwatch/pull/123)
+- Empty or relative `XDG_CONFIG_HOME` values now fall back to `$HOME/.config`. [PR #125](https://github.com/fedonman/sqwatch/pull/125)
 
 ## [0.4.0] - 2026-12-28
 

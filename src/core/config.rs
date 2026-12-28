@@ -93,10 +93,11 @@ impl SavedFilters {
 }
 
 fn sqwatch_config_dir() -> PathBuf {
-    let base = std::env::var("XDG_CONFIG_HOME")
+    let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| {
-            let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| {
+            let home = std::env::var_os("HOME").unwrap_or_else(|| ".".into());
             PathBuf::from(home).join(".config")
         });
     base.join("sqwatch")
@@ -391,6 +392,54 @@ mod tests {
     impl Drop for TempDir {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn config_paths_only_use_an_absolute_xdg_config_home() {
+        use std::{env, process::Command};
+
+        if let Some(base) = env::var_os("SQWATCH_TEST_CONFIG_BASE") {
+            let dir = PathBuf::from(base).join("sqwatch");
+            assert_eq!(config_path(), dir.join("filters.json"));
+            assert_eq!(columns_path(), dir.join("columns.json"));
+            assert_eq!(layout_path(), dir.join("layout.json"));
+            assert_eq!(settings_path(), dir.join("settings.json"));
+            return;
+        }
+
+        // Give each case its own environment so parallel tests are unaffected.
+        let root = env::current_dir().unwrap();
+        let home = root.join("home");
+        let check = |xdg: Option<&Path>, expected: &Path| {
+            let mut child = Command::new(env::current_exe().unwrap());
+            child
+                .args(["--exact", std::thread::current().name().unwrap()])
+                .env("HOME", &home)
+                .env("SQWATCH_TEST_CONFIG_BASE", expected)
+                .env_remove("XDG_CONFIG_HOME");
+            if let Some(path) = xdg {
+                child.env("XDG_CONFIG_HOME", path);
+            }
+            let output = child.output().unwrap();
+            assert!(
+                output.status.success(),
+                "XDG_CONFIG_HOME={xdg:?}: {output:?}"
+            );
+        };
+
+        let fallback = home.join(".config");
+        check(None, &fallback);
+        check(Some(Path::new("")), &fallback);
+        check(Some(Path::new("relative")), &fallback);
+        let absolute = root.join("custom");
+        check(Some(&absolute), &absolute);
+
+        #[cfg(unix)]
+        {
+            use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+            let native = root.join(OsStr::from_bytes(b"custom-\xff"));
+            check(Some(&native), &native);
         }
     }
 
