@@ -8,7 +8,7 @@ use ratatui::{
 
 use crate::dashboard::FocusWidget;
 use crate::views::filter_tree::SIDEBAR_WIDTH;
-use crate::views::theme::{ACCENT, BAR_BG, FLASH_COLOR};
+use crate::views::theme::{THEME, Theme};
 use crate::views::widget_selector::{VisibleWidgets, WidgetKind};
 
 // 51 cells for the default fields, four gaps, two borders and the selection marker.
@@ -184,48 +184,60 @@ fn logo_color(pixel: u8) -> Option<Color> {
 
 /// One cell holding two logo pixels, the top one as the foreground of an
 /// upper half block and the bottom one as its background.
-fn logo_cell(top: u8, bottom: u8) -> Span<'static> {
+fn logo_cell(top: u8, bottom: u8, bar_bg: Color) -> Span<'static> {
     match (logo_color(top), logo_color(bottom)) {
-        (None, None) => Span::styled(" ", Style::default().bg(BAR_BG)),
-        (None, Some(bottom)) => Span::styled("\u{2584}", Style::default().fg(bottom).bg(BAR_BG)),
+        (None, None) => Span::styled(" ", Style::default().bg(bar_bg)),
+        (None, Some(bottom)) => Span::styled("\u{2584}", Style::default().fg(bottom).bg(bar_bg)),
         (Some(top), bottom) => Span::styled(
             "\u{2580}",
-            Style::default().fg(top).bg(bottom.unwrap_or(BAR_BG)),
+            Style::default().fg(top).bg(bottom.unwrap_or(bar_bg)),
         ),
     }
 }
 
-fn logo_lines() -> Vec<Line<'static>> {
+fn logo_lines(bar_bg: Color) -> Vec<Line<'static>> {
     LOGO.chunks(2)
         .map(|pair| {
             pair[0]
                 .bytes()
                 .zip(pair[1].bytes())
-                .map(|(top, bottom)| logo_cell(top, bottom))
+                .map(|(top, bottom)| logo_cell(top, bottom, bar_bg))
                 .collect()
         })
         .collect()
 }
 
 pub fn render_titlebar(frame: &mut Frame, area: Rect, username: &str, flash: Option<&str>) {
-    let bar_style = Style::default().bg(BAR_BG);
+    render_titlebar_with_theme(frame, area, username, flash, &THEME);
+}
+
+fn render_titlebar_with_theme(
+    frame: &mut Frame,
+    area: Rect,
+    username: &str,
+    flash: Option<&str>,
+    theme: &Theme,
+) {
+    let bar_style = Style::default().bg(theme.bar_bg);
 
     // Fill background
     frame.render_widget(Block::default().style(bar_style), area);
 
-    // Logo over the full bar height
-    let logo_area = Rect {
-        x: area.x + 2,
-        y: area.y,
-        width: LOGO_WIDTH,
-        height: area.height,
+    // The logo needs separate foreground and background colors for its two pixels per cell.
+    let mut text_x = area.x + 2;
+    if theme.colors {
+        let logo_area = Rect {
+            x: text_x,
+            y: area.y,
+            width: LOGO_WIDTH,
+            height: area.height,
+        }
+        .intersection(area);
+        frame.render_widget(Paragraph::new(logo_lines(theme.bar_bg)), logo_area);
+        text_x = logo_area.right() + 1;
     }
-    .intersection(area);
-    frame.render_widget(Paragraph::new(logo_lines()), logo_area);
 
-    // Vertically center the text on the middle row, beside the logo
     let mid_y = area.y + area.height / 2;
-    let text_x = logo_area.right() + 1;
     let row = Rect {
         x: text_x,
         y: mid_y,
@@ -235,22 +247,13 @@ pub fn render_titlebar(frame: &mut Frame, area: Rect, username: &str, flash: Opt
 
     // Left side: brand + optional flash
     let mut left_spans = vec![
-        Span::styled("sqwatch ", Style::default().fg(ACCENT).bg(BAR_BG).bold()),
-        Span::styled(
-            "- SLURM Queue Watcher ",
-            Style::default().fg(Color::Rgb(170, 170, 190)).bg(BAR_BG),
-        ),
+        Span::styled("sqwatch ", bar_style.fg(theme.accent).bold()),
+        Span::styled("- SLURM Queue Watcher ", bar_style.fg(theme.label)),
     ];
 
     if let Some(msg) = flash {
-        left_spans.push(Span::styled(
-            " \u{2502} ",
-            Style::default().fg(Color::DarkGray).bg(BAR_BG),
-        ));
-        left_spans.push(Span::styled(
-            msg,
-            Style::default().fg(FLASH_COLOR).bg(BAR_BG),
-        ));
+        left_spans.push(Span::styled(" \u{2502} ", bar_style.fg(theme.dim_text)));
+        left_spans.push(Span::styled(msg, bar_style.fg(theme.flash)));
     }
 
     let left = Line::from(left_spans);
@@ -261,7 +264,7 @@ pub fn render_titlebar(frame: &mut Frame, area: Rect, username: &str, flash: Opt
         && (left.width() + user_text.len() > usize::from(row.width) || msg.contains('\n'))
     {
         let notice = Paragraph::new(msg)
-            .style(bar_style.fg(FLASH_COLOR))
+            .style(bar_style.fg(theme.flash))
             .wrap(Wrap { trim: true });
         let height = notice.line_count(row.width).min(usize::from(area.height)) as u16;
         let y = area.y + (area.height - height) / 2;
@@ -283,7 +286,7 @@ pub fn render_titlebar(frame: &mut Frame, area: Rect, username: &str, flash: Opt
         };
         let user_widget = Paragraph::new(Line::from(vec![Span::styled(
             user_text,
-            Style::default().fg(Color::Green).bg(BAR_BG),
+            bar_style.fg(theme.username),
         )]))
         .style(bar_style);
         frame.render_widget(user_widget, user_area);
@@ -297,7 +300,7 @@ pub fn render_statusbar(
     focus: &FocusWidget,
     editing_filter: bool,
 ) {
-    let bar_style = Style::default().bg(BAR_BG);
+    let bar_style = Style::default().bg(THEME.bar_bg);
 
     // Fill background
     frame.render_widget(Block::default().style(bar_style), area);
@@ -346,10 +349,10 @@ pub fn render_statusbar(
 
     let mut spans: Vec<Span> = vec![Span::styled("  ", bar_style)];
     for (k, desc) in &bindings {
-        spans.push(Span::styled(*k, Style::default().fg(ACCENT).bg(BAR_BG)));
+        spans.push(Span::styled(*k, bar_style.fg(THEME.accent)));
         spans.push(Span::styled(
             format!(" {} ", desc),
-            Style::default().fg(Color::Rgb(170, 170, 190)).bg(BAR_BG),
+            bar_style.fg(THEME.label),
         ));
     }
 
@@ -367,22 +370,13 @@ pub fn render_statusbar(
             height: 1,
         };
         let stat_spans = vec![
-            Span::styled("  ", Style::default().bg(BAR_BG)),
-            Span::styled(
-                format!("P:{}", counts.0),
-                Style::default().fg(Color::Rgb(255, 170, 50)).bg(BAR_BG),
-            ),
-            Span::styled("  ", Style::default().bg(BAR_BG)),
-            Span::styled(
-                format!("R:{}", counts.1),
-                Style::default().fg(Color::Rgb(50, 210, 170)).bg(BAR_BG),
-            ),
-            Span::styled("  ", Style::default().bg(BAR_BG)),
-            Span::styled(
-                format!("O:{}", counts.2),
-                Style::default().fg(Color::Rgb(120, 140, 180)).bg(BAR_BG),
-            ),
-            Span::styled("  ", Style::default().bg(BAR_BG)),
+            Span::styled("  ", bar_style),
+            Span::styled(format!("P:{}", counts.0), bar_style.fg(THEME.pending)),
+            Span::styled("  ", bar_style),
+            Span::styled(format!("R:{}", counts.1), bar_style.fg(THEME.running)),
+            Span::styled("  ", bar_style),
+            Span::styled(format!("O:{}", counts.2), bar_style.fg(THEME.completed)),
+            Span::styled("  ", bar_style),
         ];
         let stat_widget = Paragraph::new(Line::from(stat_spans)).style(bar_style);
         frame.render_widget(stat_widget, stat_area);
@@ -417,7 +411,7 @@ mod tests {
     fn titlebar(width: u16, height: u16) -> Buffer {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal
-            .draw(|f| render_titlebar(f, f.area(), "alice", None))
+            .draw(|f| render_titlebar_with_theme(f, f.area(), "alice", None, &Theme::colored()))
             .unwrap();
         terminal.backend().buffer().clone()
     }

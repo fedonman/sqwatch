@@ -3,7 +3,11 @@
 mod support;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui::{Terminal, backend::TestBackend};
+use ratatui::{
+    Terminal,
+    backend::TestBackend,
+    style::{Color, Modifier},
+};
 use sqwatch::{
     backend::{
         Job, JobState,
@@ -19,7 +23,7 @@ use sqwatch::{
     dashboard::{Dashboard, FocusWidget},
     views::{fields::JobField, widget_selector::VisibleWidgets},
 };
-use support::{calls, with_slurm};
+use support::{calls, with_slurm, with_slurm_env};
 use tokio::runtime::Builder;
 
 #[test]
@@ -80,6 +84,82 @@ fn default_table_fits_a_normal_terminal_and_a_wide_one() {
             assert_eq!(dashboard.visible_fields, JobField::defaults());
         }
     });
+}
+
+#[test]
+fn bat_uses_the_first_script_pane_width_and_inherits_the_theme() {
+    check_script_colors("", true);
+}
+
+#[test]
+fn a_nonempty_no_color_disables_dashboard_and_script_colors() {
+    check_script_colors("0", false);
+}
+
+#[test]
+fn focus_and_invalid_filters_stay_visible_without_color() {
+    with_slurm_env("ok", &[("NO_COLOR", "1")], || {
+        let mut dashboard = Dashboard::new().unwrap();
+        let columns = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        assert!(press(&mut dashboard, columns).contains("╔Selected Columns"));
+        press(&mut dashboard, KeyCode::Esc.into());
+        dashboard.visible_widgets.filters = true;
+        dashboard.focus = FocusWidget::Sidebar;
+        press(&mut dashboard, KeyCode::Enter.into());
+        let invalid = press(&mut dashboard, KeyCode::Char('[').into());
+        assert!(invalid.contains("╔ Username (invalid) "));
+    });
+}
+
+fn check_script_colors(no_color: &str, colors: bool) {
+    with_slurm_env(
+        "ok",
+        &[("NO_COLOR", no_color), ("BAT_THEME", "Dracula")],
+        || {
+            let mut dashboard = Dashboard::new().unwrap();
+            dashboard.table.flip_selection();
+            // The isolated PATH has no 'which'. Supply a cached detail before drawing.
+            dashboard.script.has_bat = true;
+            dashboard.script.ensure_job("1001", "train_model");
+            dashboard
+                .script
+                .set_detail(&scontrol_show_job("1001").unwrap());
+            let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+            let start = std::time::Instant::now();
+            while dashboard.script.body.is_empty() {
+                assert!(start.elapsed().as_secs() < 5, "script did not load");
+                terminal.draw(|frame| dashboard.draw(frame)).unwrap();
+                dashboard.script.poll_updates();
+            }
+            terminal.draw(|frame| dashboard.draw(frame)).unwrap();
+            let invocations = calls("bat");
+            assert_eq!(invocations.len(), 1);
+            let args = &invocations[0];
+            assert!(args.contains(&"--terminal-width=18".into()));
+            assert!(!args.iter().any(|arg| arg.starts_with("--theme")));
+            let color = if colors {
+                "--color=always"
+            } else {
+                "--color=never"
+            };
+            assert!(args.contains(&color.into()));
+            let buffer = terminal.backend().buffer();
+            assert_eq!(buffer[(61, 4)].symbol(), "D");
+            if colors {
+                assert_eq!(buffer[(61, 4)].fg, Color::Rgb(98, 114, 164));
+                assert_ne!(buffer[(0, 0)].bg, Color::Reset);
+            } else {
+                assert_eq!(buffer[(2, 1)].symbol(), "s");
+                assert!(buffer[(4, 5)].modifier.contains(Modifier::REVERSED));
+                assert!(
+                    buffer
+                        .content
+                        .iter()
+                        .all(|cell| cell.fg == Color::Reset && cell.bg == Color::Reset)
+                );
+            }
+        },
+    );
 }
 
 #[test]

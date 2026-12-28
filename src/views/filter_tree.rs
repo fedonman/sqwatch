@@ -2,7 +2,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     Frame,
     layout::{Position, Rect},
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, BorderType, Borders, Paragraph},
 };
@@ -11,11 +11,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::backend::{JobState, query::QueryParams};
 
-use super::theme::{ACCENT_SIDEBAR, CHECKED_COLOR, DIM_BORDER, UNCHECKED_COLOR};
-
-const HEADER_COLOR: Color = Color::Rgb(200, 170, 240);
-const INPUT_COLOR: Color = Color::Rgb(220, 200, 130);
-const INVALID_COLOR: Color = Color::Rgb(230, 70, 70);
+use super::theme::THEME;
 
 /// Width of the sidebar when open.
 pub const SIDEBAR_WIDTH: u16 = 24;
@@ -415,7 +411,11 @@ impl FilterTree {
         known_qos: &[String],
         known_nodes: &[String],
     ) {
-        let border_color = if focused { ACCENT_SIDEBAR } else { DIM_BORDER };
+        let border_color = if focused {
+            THEME.accent_sidebar
+        } else {
+            THEME.dim_border
+        };
         let block = Block::default()
             .title(" Filters ")
             .borders(Borders::ALL)
@@ -486,7 +486,7 @@ impl FilterTree {
             lines.push(Line::from(Span::styled(
                 header_text,
                 Style::default()
-                    .fg(HEADER_COLOR)
+                    .fg(THEME.heading)
                     .add_modifier(Modifier::BOLD),
             )));
 
@@ -505,9 +505,9 @@ impl FilterTree {
                     && ii == self.item_idx;
                 let mark = if *checked { "\u{25c6}" } else { "\u{25c7}" };
                 let color = if *checked {
-                    CHECKED_COLOR
+                    THEME.checked
                 } else {
-                    UNCHECKED_COLOR
+                    THEME.unchecked
                 };
 
                 let item_label = truncate(label, (list_area.width as usize).saturating_sub(5));
@@ -515,7 +515,7 @@ impl FilterTree {
 
                 let mut style = Style::default().fg(color);
                 if is_cursor {
-                    style = style.fg(Color::White).add_modifier(Modifier::BOLD);
+                    style = style.fg(THEME.highlight).add_modifier(Modifier::BOLD);
                 }
 
                 lines.push(Line::from(Span::styled(text, style)));
@@ -545,25 +545,34 @@ impl FilterTree {
         is_focused: bool,
     ) {
         let border_color = if input.invalid {
-            INVALID_COLOR
+            THEME.error
         } else if is_focused {
-            ACCENT_SIDEBAR
+            THEME.accent_sidebar
         } else {
-            DIM_BORDER
+            THEME.dim_border
         };
 
+        let title = if input.invalid && !THEME.colors {
+            format!(" {title} (invalid) ")
+        } else {
+            format!(" {title} ")
+        };
         let blk = Block::default()
-            .title(format!(" {} ", title))
+            .title(title)
             .borders(Borders::ALL)
-            .border_type(BorderType::Rounded)
+            .border_type(if is_focused && !THEME.colors {
+                BorderType::Double
+            } else {
+                BorderType::Rounded
+            })
             .border_style(Style::default().fg(border_color));
 
         let text_color = if is_focused {
-            Color::White
+            THEME.highlight
         } else if !input.value.is_empty() {
-            INPUT_COLOR
+            THEME.input
         } else {
-            UNCHECKED_COLOR
+            THEME.unchecked
         };
 
         let inner = blk.inner(area);

@@ -2,16 +2,14 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     Frame,
     layout::Rect,
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, BorderType, Borders, Clear, Paragraph},
 };
 use serde::{Deserialize, Serialize};
 
-use super::theme::{ACCENT, CHECKED_COLOR, DIM_BORDER, POPUP_BG, UNCHECKED_COLOR};
+use super::theme::THEME;
 
-const CUSTOM_COLOR: Color = Color::Rgb(180, 130, 255);
-const CUSTOM_DIM: Color = Color::Rgb(120, 100, 160);
 const MAX_RIGHT_SLOTS: usize = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -332,8 +330,8 @@ impl WidgetSelector {
             .title(Line::from(" \u{25c6} Widget Layout \u{25c6} ").centered())
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
-            .border_style(Style::default().fg(ACCENT))
-            .style(Style::default().bg(POPUP_BG));
+            .border_style(Style::default().fg(THEME.accent))
+            .style(Style::default().bg(THEME.popup_bg));
 
         let inner = outer.inner(area);
         frame.render_widget(outer, area);
@@ -361,7 +359,7 @@ impl WidgetSelector {
                 );
                 lines.push(Line::from(Span::styled(
                     sep,
-                    Style::default().fg(DIM_BORDER),
+                    Style::default().fg(THEME.dim_border),
                 )));
             }
 
@@ -381,16 +379,20 @@ impl WidgetSelector {
             let text = format!("  {} {}", mark, label);
 
             let base_color = if is_custom {
-                if checked { CUSTOM_COLOR } else { CUSTOM_DIM }
+                if checked {
+                    THEME.accent_custom
+                } else {
+                    THEME.custom_dim
+                }
             } else if checked {
-                CHECKED_COLOR
+                THEME.checked
             } else {
-                UNCHECKED_COLOR
+                THEME.unchecked
             };
 
             let mut style = Style::default().fg(base_color);
             if is_cursor {
-                style = style.fg(Color::White).add_modifier(Modifier::BOLD);
+                style = style.fg(THEME.highlight).add_modifier(Modifier::BOLD);
             }
 
             lines.push(Line::from(Span::styled(text, style)));
@@ -401,7 +403,7 @@ impl WidgetSelector {
         let hint = " \u{2191}\u{2193}: Navigate | Enter: Toggle | Ctrl+A: Add | Ctrl+D/Del: Delete | Ctrl+S: Save | Esc: Close";
         lines.push(Line::from(Span::styled(
             hint,
-            Style::default().fg(Color::DarkGray),
+            Style::default().fg(THEME.dim_text),
         )));
 
         let widget = Paragraph::new(lines);
@@ -414,7 +416,7 @@ impl WidgetSelector {
         lines.push(Line::from(Span::styled(
             "  Add Custom Widget",
             Style::default()
-                .fg(CUSTOM_COLOR)
+                .fg(THEME.accent_custom)
                 .add_modifier(Modifier::BOLD),
         )));
         lines.push(Line::raw(""));
@@ -422,10 +424,10 @@ impl WidgetSelector {
         // Title field
         let title_label_style = if self.add_phase == AddPhase::Title {
             Style::default()
-                .fg(Color::White)
+                .fg(THEME.highlight)
                 .add_modifier(Modifier::BOLD)
         } else {
-            Style::default().fg(UNCHECKED_COLOR)
+            Style::default().fg(THEME.unchecked)
         };
         let title_value = if self.add_phase == AddPhase::Title {
             format!("{}|", self.add_title_buf)
@@ -434,7 +436,7 @@ impl WidgetSelector {
         };
         lines.push(Line::from(vec![
             Span::styled("  Title:    ", title_label_style),
-            Span::styled(title_value, Style::default().fg(Color::White)),
+            Span::styled(title_value, Style::default().fg(THEME.highlight)),
         ]));
 
         lines.push(Line::raw(""));
@@ -442,10 +444,10 @@ impl WidgetSelector {
         // Filename field
         let file_label_style = if self.add_phase == AddPhase::Filename {
             Style::default()
-                .fg(Color::White)
+                .fg(THEME.highlight)
                 .add_modifier(Modifier::BOLD)
         } else {
-            Style::default().fg(UNCHECKED_COLOR)
+            Style::default().fg(THEME.unchecked)
         };
         let file_value = if self.add_phase == AddPhase::Filename {
             format!("{}|", self.add_filename_buf)
@@ -454,14 +456,14 @@ impl WidgetSelector {
         };
         lines.push(Line::from(vec![
             Span::styled("  Filename: ", file_label_style),
-            Span::styled(file_value, Style::default().fg(Color::White)),
+            Span::styled(file_value, Style::default().fg(THEME.highlight)),
         ]));
 
         lines.push(Line::raw(""));
         lines.push(Line::raw(""));
         lines.push(Line::from(Span::styled(
             "  Enter: Confirm | Esc: Cancel",
-            Style::default().fg(Color::DarkGray),
+            Style::default().fg(THEME.dim_text),
         )));
 
         let widget = Paragraph::new(lines);

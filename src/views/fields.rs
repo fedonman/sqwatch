@@ -2,13 +2,13 @@ use crossterm::event::KeyModifiers;
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::Line,
     widgets::{Block, BorderType, Borders, Clear, List, ListItem, ListState, Paragraph},
 };
 use serde::{Deserialize, Serialize};
 
-use super::theme::{ACCENT, DIM_BORDER, POPUP_BG};
+use super::theme::THEME;
 
 /// A column of the job table. `columns.json` stores the variant name, so a
 /// heading can be reworded freely but renaming a variant drops it from every
@@ -235,8 +235,8 @@ impl FieldSelector {
             .title(Line::from(" \u{25c6} Column Management \u{25c6} ").centered())
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
-            .border_style(Style::default().fg(ACCENT))
-            .style(Style::default().bg(POPUP_BG));
+            .border_style(Style::default().fg(THEME.accent))
+            .style(Style::default().bg(THEME.popup_bg));
         frame.render_widget(outer.clone(), area);
 
         let sections = Layout::default()
@@ -259,84 +259,73 @@ impl FieldSelector {
             ])
             .split(area);
 
+        let list_block = |title: &'static str, focus| {
+            let focused = self.focus == focus;
+            Block::default()
+                .title(title)
+                .borders(Borders::ALL)
+                .border_type(if focused && !THEME.colors {
+                    BorderType::Double
+                } else {
+                    BorderType::Rounded
+                })
+                .border_style(Style::default().fg(if focused {
+                    THEME.accent
+                } else {
+                    THEME.dim_border
+                }))
+        };
+
         // Pool (available)
-        let pool_block = Block::default()
-            .title("Available Columns")
-            .borders(Borders::ALL)
-            .border_type(BorderType::Rounded)
-            .border_style(Style::default().fg(if self.focus == FieldFocus::Pool {
-                ACCENT
-            } else {
-                DIM_BORDER
-            }));
+        let pool_block = list_block("Available Columns", FieldFocus::Pool);
 
         let pool_items: Vec<ListItem> = self
             .pool
             .iter()
-            .map(|f| {
-                ListItem::new(f.heading()).style(Style::default().fg(Color::Rgb(170, 170, 190)))
-            })
+            .map(|f| ListItem::new(f.heading()).style(Style::default().fg(THEME.label)))
             .collect();
 
         let pool_list = List::new(pool_items).block(pool_block).highlight_style(
             Style::default()
                 .add_modifier(Modifier::BOLD)
-                .fg(Color::White),
+                .fg(THEME.highlight),
         );
 
         frame.render_stateful_widget(pool_list, cols[0], &mut self.pool_state);
 
         // Active (selected)
-        let active_block = Block::default()
-            .title("Selected Columns")
-            .borders(Borders::ALL)
-            .border_type(BorderType::Rounded)
-            .border_style(Style::default().fg(if self.focus == FieldFocus::Active {
-                ACCENT
-            } else {
-                DIM_BORDER
-            }));
+        let active_block = list_block("Selected Columns", FieldFocus::Active);
 
         let active_items: Vec<ListItem> = self
             .active
             .iter()
-            .map(|f| {
-                ListItem::new(f.heading()).style(Style::default().fg(Color::Rgb(170, 170, 190)))
-            })
+            .map(|f| ListItem::new(f.heading()).style(Style::default().fg(THEME.label)))
             .collect();
 
         let active_list = List::new(active_items).block(active_block).highlight_style(
             Style::default()
                 .add_modifier(Modifier::BOLD)
-                .fg(Color::White),
+                .fg(THEME.highlight),
         );
 
         frame.render_stateful_widget(active_list, cols[1], &mut self.active_state);
 
         // Sort
-        let sort_block = Block::default()
-            .title("Sort Order")
-            .borders(Borders::ALL)
-            .border_type(BorderType::Rounded)
-            .border_style(Style::default().fg(if self.focus == FieldFocus::SortList {
-                ACCENT
-            } else {
-                DIM_BORDER
-            }));
+        let sort_block = list_block("Sort Order", FieldFocus::SortList);
 
         let sort_items: Vec<ListItem> = self
             .sort_list
             .iter()
             .map(|of| {
                 ListItem::new(format!("{} {}", of.field.heading(), of.direction.arrow()))
-                    .style(Style::default().fg(Color::Rgb(170, 170, 190)))
+                    .style(Style::default().fg(THEME.label))
             })
             .collect();
 
         let sort_list_widget = List::new(sort_items).block(sort_block).highlight_style(
             Style::default()
                 .add_modifier(Modifier::BOLD)
-                .fg(Color::White),
+                .fg(THEME.highlight),
         );
 
         frame.render_stateful_widget(sort_list_widget, cols[2], &mut self.sort_state);
@@ -368,12 +357,12 @@ impl FieldSelector {
 
         let full = format!("{} | Ctrl+R: Reset | Ctrl+S: Save | Esc: Close", hint);
         let widget = Paragraph::new(full)
-            .style(Style::default().fg(Color::DarkGray))
+            .style(Style::default().fg(THEME.dim_text))
             .block(
                 Block::default()
                     .borders(Borders::ALL)
                     .border_type(BorderType::Rounded)
-                    .border_style(Style::default().fg(DIM_BORDER)),
+                    .border_style(Style::default().fg(THEME.dim_border)),
             );
         frame.render_widget(widget, area);
     }

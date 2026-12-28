@@ -13,7 +13,7 @@ use std::sync::LazyLock;
 use std::thread;
 
 use crate::backend::commands::JobDetail;
-use crate::views::theme::{ACCENT_SCRIPT, DIM_BORDER};
+use crate::views::theme::THEME;
 
 static ANSI_ESCAPE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\x1B\[([0-9;]*)m").unwrap());
 
@@ -58,8 +58,7 @@ impl ScriptWidget {
         self.content_rx = None;
     }
 
-    /// Apply resolved job detail from the background resolver.
-    /// Extracts the script path and spawns a background thread for loading.
+    /// The detail can arrive before the first frame supplies the pane width.
     pub fn set_detail(&mut self, detail: &JobDetail) {
         if self.path.is_some() || !self.loading {
             return;
@@ -71,18 +70,17 @@ impl ScriptWidget {
             return;
         };
 
-        self.spawn_load(script_path.clone());
+        self.path = Some(script_path.clone());
     }
 
-    fn spawn_load(&mut self, script_path: String) {
-        self.path = Some(script_path.clone());
+    fn spawn_load(&mut self, script_path: String, width: u16) {
         let has_bat = self.has_bat;
         let (tx, rx) = unbounded();
         self.content_rx = Some(rx);
 
         thread::spawn(move || {
             let content = if has_bat {
-                run_bat(&script_path).unwrap_or_else(|| {
+                run_bat(&script_path, width).unwrap_or_else(|| {
                     std::fs::read_to_string(&script_path)
                         .unwrap_or_else(|_| format!("Failed to read: {}", script_path))
                 })
@@ -144,8 +142,12 @@ impl ScriptWidget {
         self.content_rx = None;
     }
 
-    pub fn render_inline(&self, frame: &mut Frame, area: Rect, focused: bool) {
-        let border_color = if focused { ACCENT_SCRIPT } else { DIM_BORDER };
+    pub fn render_inline(&mut self, frame: &mut Frame, area: Rect, focused: bool) {
+        let border_color = if focused {
+            THEME.accent_script
+        } else {
+            THEME.dim_border
+        };
 
         let block = Block::default()
             .title(" Script ")
@@ -159,15 +161,23 @@ impl ScriptWidget {
 
         if self.job_id.is_none() {
             let placeholder = Paragraph::new("Select a job to view its script")
-                .style(Style::default().fg(Color::DarkGray))
+                .style(Style::default().fg(THEME.dim_text))
                 .block(block);
             frame.render_widget(placeholder, area);
             return;
         }
 
         if self.loading && self.body.is_empty() {
+            // Size bat's grid once per job. A resize takes effect on the next job switch.
+            let width = block.inner(area).width;
+            if width > 0
+                && self.content_rx.is_none()
+                && let Some(path) = &self.path
+            {
+                self.spawn_load(path.clone(), width);
+            }
             let placeholder = Paragraph::new("Loading script...")
-                .style(Style::default().fg(Color::DarkGray))
+                .style(Style::default().fg(THEME.dim_text))
                 .block(block);
             frame.render_widget(placeholder, area);
             return;
@@ -196,7 +206,7 @@ impl ScriptWidget {
 
     fn build_display_text(&self) -> Text<'_> {
         if self.has_bat {
-            return Text::from(ansi_to_spans(&self.body));
+            return Text::from(ansi_to_spans(&self.body, THEME.colors));
         }
 
         let lines: Vec<&str> = self.body.lines().collect();
@@ -209,7 +219,7 @@ impl ScriptWidget {
                 Line::from(vec![
                     Span::styled(
                         format!("{:>w$} ", i + 1, w = num_width - 1),
-                        Style::default().fg(Color::DarkGray),
+                        Style::default().fg(THEME.dim_text),
                     ),
                     Span::raw(*text),
                 ])
@@ -220,13 +230,17 @@ impl ScriptWidget {
     }
 }
 
-fn run_bat(path: &str) -> Option<String> {
+fn run_bat(path: &str, width: u16) -> Option<String> {
     let result = Command::new("bat")
         .arg("--style=numbers,grid")
-        .arg("--color=always")
-        .arg("--theme")
-        .arg("Solarized (light)")
-        .arg("--terminal-width=100")
+        .arg("--decorations=always")
+        .arg(if THEME.colors {
+            "--color=always"
+        } else {
+            "--color=never"
+        })
+        .arg(format!("--terminal-width={width}"))
+        .arg("--")
         .arg(path)
         .output();
 
@@ -236,7 +250,7 @@ fn run_bat(path: &str) -> Option<String> {
     }
 }
 
-fn ansi_to_spans(text: &str) -> Vec<Line<'_>> {
+fn ansi_to_spans(text: &str, colors: bool) -> Vec<Line<'_>> {
     let mut output = Vec::new();
     let mut style = Style::default();
 
@@ -252,7 +266,9 @@ fn ansi_to_spans(text: &str) -> Vec<Line<'_>> {
                 spans.push(Span::styled(&line[cursor..whole.start()], style));
             }
 
-            style = apply_ansi_codes(codes.as_str(), style);
+            if colors {
+                style = apply_ansi_codes(codes.as_str(), style);
+            }
             cursor = whole.end();
         }
 
@@ -276,31 +292,35 @@ fn ansi_to_spans(text: &str) -> Vec<Line<'_>> {
 }
 
 fn apply_ansi_codes(codes_str: &str, mut style: Style) -> Style {
-    let segments: Vec<&str> = codes_str.split(';').collect();
-    let mut it = segments.iter();
+    let mut it = codes_str.split(';');
 
-    while let Some(&seg) = it.next() {
+    while let Some(seg) = it.next() {
         match seg {
-            "0" => style = Style::default(),
+            "" | "0" => style = Style::default(),
             "1" => style = style.add_modifier(Modifier::BOLD),
             "3" => style = style.add_modifier(Modifier::ITALIC),
             "4" => style = style.add_modifier(Modifier::UNDERLINED),
-            "38" => {
-                if let Some(&"5") = it.next()
-                    && let Some(&idx_str) = it.next()
-                    && let Ok(idx) = idx_str.parse::<u8>()
-                {
-                    style = style.fg(Color::Indexed(idx));
+            "38" | "48" => {
+                let mode = it.next();
+                let mut byte = || it.next()?.parse::<u8>().ok();
+                let color = match mode {
+                    Some("5") => byte().map(Color::Indexed),
+                    Some("2") => match (byte(), byte(), byte()) {
+                        (Some(r), Some(g), Some(b)) => Some(Color::Rgb(r, g, b)),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some(color) = color {
+                    style = if seg == "38" {
+                        style.fg(color)
+                    } else {
+                        style.bg(color)
+                    };
                 }
             }
-            "48" => {
-                if let Some(&"5") = it.next()
-                    && let Some(&idx_str) = it.next()
-                    && let Ok(idx) = idx_str.parse::<u8>()
-                {
-                    style = style.bg(Color::Indexed(idx));
-                }
-            }
+            "39" => style.fg = None,
+            "49" => style.bg = None,
             s if s.len() <= 3 && s.starts_with("3") => {
                 if let Ok(n) = s[1..].parse::<u8>() {
                     style = style.fg(Color::Indexed(n));
@@ -345,6 +365,20 @@ fn detect_bat() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bat_colors_can_mix_indexed_and_rgb_channels() {
+        let lines = ansi_to_spans(
+            "\x1b[38;2;98;114;164;48;5;12mtext\x1b[38;5;42;48;2;1;2;3m!\x1b[0m.",
+            true,
+        );
+        let spans = &lines[0].spans;
+        assert_eq!(spans[0].style.fg, Some(Color::Rgb(98, 114, 164)));
+        assert_eq!(spans[0].style.bg, Some(Color::Indexed(12)));
+        assert_eq!(spans[1].style.fg, Some(Color::Indexed(42)));
+        assert_eq!(spans[1].style.bg, Some(Color::Rgb(1, 2, 3)));
+        assert_eq!(spans[2].style, Style::default());
+    }
 
     #[test]
     fn a_long_script_stops_scrolling_where_the_pane_can_draw() {

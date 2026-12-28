@@ -1,0 +1,4 @@
+#!/bin/sh
+. "${0%/*}/common.sh"
+# Even an escape in the file itself must not re-enable colors.
+printf '\033[38;2;98;114;164m%s\033[0m\n' "$BAT_THEME"

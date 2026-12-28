@@ -9,7 +9,7 @@ use ratatui::{
 
 use crate::backend::{Job, JobState};
 use crate::views::fields::{JobField, OrderedField, SortDirection};
-use crate::views::theme::{DIM_BORDER, ROW_HIGHLIGHT_BG};
+use crate::views::theme::{THEME, Theme};
 
 pub struct JobTable {
     pub tbl_state: TableState,
@@ -153,7 +153,7 @@ impl JobTable {
 
         if visible.is_empty() {
             let msg = Paragraph::new("No columns selected. Press 'c' to configure columns.")
-                .style(Style::default().fg(Color::Rgb(255, 170, 50)))
+                .style(Style::default().fg(THEME.pending))
                 .block(Block::default().title("Warning").borders(Borders::ALL));
             frame.render_widget(msg, area);
             return;
@@ -177,7 +177,7 @@ impl JobTable {
             };
 
             let sty = Style::default()
-                .fg(Color::Rgb(200, 120, 255))
+                .fg(THEME.accent)
                 .add_modifier(Modifier::BOLD)
                 .add_modifier(Modifier::UNDERLINED);
 
@@ -185,17 +185,19 @@ impl JobTable {
         });
 
         let header = Row::new(header_cells)
-            .style(Style::default().bg(Color::Rgb(25, 15, 40)))
+            .style(Style::default().bg(THEME.header_bg))
             .height(1);
 
         let marked: HashSet<_> = self.marked.iter().copied().collect();
         let data_rows = self.jobs.iter().enumerate().map(|(i, job)| {
             let is_marked = marked.contains(&i);
-            let tint = state_color(job.state);
+            let tint = state_color(&THEME, job.state);
 
-            let row_style = if is_marked {
+            let row_style = if is_marked && !THEME.colors {
+                Style::default().add_modifier(Modifier::REVERSED)
+            } else if is_marked {
                 Style::default()
-                    .fg(Color::Rgb(15, 12, 25))
+                    .fg(THEME.marked_text)
                     .bg(tint)
                     .add_modifier(Modifier::BOLD)
             } else {
@@ -262,15 +264,15 @@ impl JobTable {
                     })
                     .title(caption)
                     .border_style(Style::default().fg(if focused {
-                        Color::Magenta
+                        THEME.accent_table
                     } else {
-                        DIM_BORDER
+                        THEME.dim_border
                     })),
             )
             .row_highlight_style(
                 Style::default()
                     .add_modifier(Modifier::BOLD)
-                    .bg(ROW_HIGHLIGHT_BG),
+                    .bg(THEME.row_highlight_bg),
             )
             .highlight_symbol(" \u{25b8} ");
 
@@ -290,19 +292,19 @@ impl JobTable {
     }
 }
 
-fn state_color(s: JobState) -> Color {
+fn state_color(theme: &Theme, s: JobState) -> Color {
     match s {
-        JobState::Pending => Color::Rgb(255, 170, 50),
-        JobState::Running | JobState::Completing => Color::Rgb(50, 210, 170),
-        JobState::Completed => Color::Rgb(120, 140, 180),
+        JobState::Pending => theme.pending,
+        JobState::Running | JobState::Completing => theme.running,
+        JobState::Completed => theme.completed,
         JobState::Failed
         | JobState::Timeout
         | JobState::NodeFail
         | JobState::BootFail
-        | JobState::OutOfMemory => Color::Rgb(230, 70, 70),
-        JobState::Cancelled | JobState::Preempted => Color::Rgb(200, 180, 50),
-        JobState::Suspended => Color::Rgb(180, 130, 255),
-        JobState::Unknown => Color::Rgb(180, 180, 180),
+        | JobState::OutOfMemory => theme.error,
+        JobState::Cancelled | JobState::Preempted => theme.cancelled,
+        JobState::Suspended => theme.suspended,
+        JobState::Unknown => theme.unknown,
     }
 }
 
@@ -374,6 +376,8 @@ mod tests {
     fn job_colors_distinguish_suspended_and_unknown_states() {
         use JobState::*;
 
+        let theme = Theme::colored();
+        let state_color = |s| state_color(&theme, s);
         assert_eq!(state_color(OutOfMemory), state_color(Failed));
         assert_eq!(state_color(Preempted), state_color(Cancelled));
         for state in JobState::all_known() {
