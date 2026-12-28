@@ -545,7 +545,7 @@ fn wait_for_details(dashboard: &mut Dashboard) -> String {
     loop {
         assert!(start.elapsed().as_secs() < 5, "details did not load");
         let screen = send(dashboard, Signal::Timer);
-        if !screen.contains("Loading job details") && !screen.contains("Loading…") {
+        if !screen.contains("Loading…") && !screen.contains("Refreshing…") {
             return screen;
         }
     }
@@ -553,13 +553,13 @@ fn wait_for_details(dashboard: &mut Dashboard) -> String {
 
 #[test]
 fn enter_keeps_the_requested_job_when_a_refresh_changes_focus() {
-    with_slurm("ok", || {
+    with_slurm("job-starts", || {
         let mut dashboard = Dashboard::new().unwrap();
         dashboard.table.advance();
         assert!(calls("sprio").is_empty());
         assert_eq!(calls("squeue").len(), 2);
         let loading = press(&mut dashboard, KeyCode::Enter.into());
-        assert!(loading.contains("Job 1002 (as of last refresh)"));
+        assert!(loading.contains("Job 1002 (Loading…)"));
         assert!(loading.contains("Loading job details"));
         dashboard
             .table
@@ -583,6 +583,15 @@ fn enter_keeps_the_requested_job_when_a_refresh_changes_focus() {
         assert!(dashboard.table.marked.is_empty());
         assert!(press(&mut dashboard, KeyCode::Home.into()).contains("afterok:1001"));
         assert_eq!(calls("scontrol"), [["show", "job", "1002", "-o"]]);
+
+        let refreshing = press(&mut dashboard, KeyCode::Char('r').into());
+        assert!(refreshing.contains("Job 1002 (Refreshing…)"));
+        press(&mut dashboard, KeyCode::Char('r').into());
+        let refreshed = wait_for_details(&mut dashboard);
+        assert!(refreshed.contains("JobState RUNNING"), "{refreshed}");
+        assert!(!refreshed.contains("afterok:1001"));
+        assert!(!refreshed.contains("Estimated start") && !refreshed.contains("Priority factors"));
+        assert_eq!(calls("scontrol"), [["show", "job", "1002", "-o"]; 2]);
         assert_eq!(
             &calls("squeue")[2..],
             [[

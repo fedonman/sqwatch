@@ -422,9 +422,13 @@ impl Dashboard {
 
         // Popups
         if let Some(popup) = &mut self.detail_popup {
-            if popup.loading && !self.job_detail_resolver.is_pending(&popup.job_id) {
+            if popup.is_loading() && !self.job_detail_resolver.is_pending(&popup.job_id) {
+                let refresh_failed = self.job_detail_resolver.refresh_failed(&popup.job_id);
                 let detail = self.job_detail_resolver.get_cached(&popup.job_id);
-                popup.finish(detail.map(|d| &d.all));
+                popup.finish(detail.map(|d| &d.all), refresh_failed);
+                if !popup.has_scheduling() {
+                    self.pending_lookup = None;
+                }
             }
             popup.render(frame, popup_rect(frame.area(), 90, 85));
         }
@@ -661,6 +665,10 @@ impl Dashboard {
                 KeyCode::Esc | KeyCode::Enter => {
                     self.detail_popup = None;
                     self.pending_lookup = None;
+                }
+                KeyCode::Char('r') if key.modifiers.is_empty() => {
+                    self.job_detail_resolver.refresh(&popup.job_id);
+                    popup.begin_refresh();
                 }
                 code => popup.handle_key(code),
             }

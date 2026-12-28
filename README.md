@@ -151,11 +151,13 @@ Press `Esc` on the job table to quit. Neither `q` nor `Ctrl+C` quits the app.
 ### Job Details
 
 Press `Enter` on a job to see its state, reason, dependency, time limit and other common fields first, followed by the remaining fields alphabetically.
-The popup shows a snapshot from the last successful `scontrol` lookup. Refreshing the queue does not refresh these details.
 On an array group, press `g` to expand it and choose a task first.
 
+Press `r` in the popup to run `scontrol show job` again for that job. Reopening the popup and refreshing the queue reuse the cached snapshot.
+If the refresh fails, the popup labels the last successful snapshot as cached. Press `r` to retry immediately.
+
 For a pending job or individual array task, opening the popup also asks `squeue --start` for an estimate and `sprio` for the weighted priority factors in each partition.
-Reopen the popup to check again. Regular queue refreshes skip these lookups.
+Reopen the popup to check these again. Both `r` and regular queue refreshes skip these lookups.
 **No estimate yet** means the scheduler hasn't supplied a start time.
 The priority breakdown needs `sprio` and SLURM's multifactor priority plugin. If either lookup is unavailable, you can still see the other results.
 

@@ -60,9 +60,19 @@ impl Field {
 }
 
 #[derive(Default)]
+enum Status {
+    #[default]
+    Loading,
+    Refreshing,
+    Ready,
+    Stale,
+    Unavailable,
+}
+
+#[derive(Default)]
 pub(crate) struct JobDetailPopup {
     pub job_id: String,
-    pub loading: bool,
+    status: Status,
     offset: usize,
     page: usize,
     width: u16,
@@ -76,26 +86,46 @@ impl JobDetailPopup {
     pub fn new(job_id: String) -> Self {
         Self {
             job_id,
-            loading: true,
             rows: vec![Field::new("scontrol", "Loading job details…")],
             ..Self::default()
         }
     }
 
-    pub fn finish(&mut self, fields: Option<&HashMap<String, String>>) {
-        self.loading = false;
+    pub fn is_loading(&self) -> bool {
+        matches!(self.status, Status::Loading | Status::Refreshing)
+    }
+
+    pub fn begin_refresh(&mut self) {
+        self.status = Status::Refreshing;
+    }
+
+    pub fn finish(&mut self, fields: Option<&HashMap<String, String>>, refresh_failed: bool) {
         self.width = 0;
-        if let Some(fields) = fields.filter(|f| !f.is_empty()) {
+        if let Some(fields) = fields {
+            self.status = if refresh_failed {
+                Status::Stale
+            } else {
+                Status::Ready
+            };
+            if fields.get("JobState").is_some_and(|s| s != "PENDING") {
+                self.estimate = None;
+                self.priorities.clear();
+            }
             self.rows = ordered_keys(fields)
                 .into_iter()
                 .map(|key| Field::new(key, &fields[key]))
                 .collect();
         } else {
+            self.status = Status::Unavailable;
             self.rows = vec![Field::new(
                 "scontrol",
                 "Job details unavailable from scontrol.",
             )];
         }
+    }
+
+    pub fn has_scheduling(&self) -> bool {
+        self.estimate.is_some()
     }
 
     pub fn pending(&mut self, single_job: bool) {
@@ -162,12 +192,19 @@ impl JobDetailPopup {
 
     pub fn render(&mut self, frame: &mut Frame, area: Rect) {
         frame.render_widget(Clear, area);
+        let status = match self.status {
+            Status::Loading => "Loading…",
+            Status::Refreshing => "Refreshing…",
+            Status::Ready => "as of last refresh",
+            Status::Stale => "Refresh failed · showing cached details",
+            Status::Unavailable => "Details unavailable",
+        };
         let block = Block::bordered()
             .border_type(BorderType::Rounded)
             .border_style(Style::default().fg(THEME.accent))
             .style(Style::default().bg(THEME.popup_bg).fg(THEME.text))
-            .title(format!(" Job {} (as of last refresh) ", self.job_id))
-            .title_bottom(" Esc close · ↑↓ scroll · PgUp/PgDn · Home/End ");
+            .title(format!(" Job {} ({status}) ", self.job_id))
+            .title_bottom(" Esc close · r refresh · ↑↓ scroll · PgUp/PgDn · Home/End ");
         let inner = block.inner(area);
         frame.render_widget(block, area);
         if inner.is_empty() || inner.width < 5 {
@@ -276,10 +313,33 @@ mod tests {
     }
 
     #[test]
+    fn refresh_labels_cached_data_and_removes_pending_estimates_when_the_job_starts() {
+        let pending = parse_scontrol_kv("JobState=PENDING Reason=Resources");
+        let running = parse_scontrol_kv("JobState=RUNNING");
+        let mut popup = JobDetailPopup::new("7".into());
+        popup.pending(true);
+        popup.finish(Some(&pending), false);
+        popup.begin_refresh();
+        let loading = draw(&mut popup, 80, 10);
+        assert!(loading.contains("Refreshing") && loading.contains("Resources"));
+        popup.finish(Some(&pending), true);
+        let stale = draw(&mut popup, 80, 10);
+        assert!(stale.contains("Refresh failed") && stale.contains("r refresh"));
+        assert!(stale.contains("Estimated start") && stale.contains("Priority factors"));
+        popup.begin_refresh();
+        popup.finish(Some(&running), false);
+        let fresh = draw(&mut popup, 80, 10);
+        assert!(fresh.contains("RUNNING"));
+        assert!(!fresh.contains("Refresh failed") && !fresh.contains("Resources"));
+        assert!(!fresh.contains("Estimated start") && !fresh.contains("Priority factors"));
+        assert!(!popup.has_scheduling());
+    }
+
+    #[test]
     fn wrapped_values_scroll_by_line_and_page_and_refit_after_resize() {
         let fields = parse_scontrol_kv("JobId=7 WorkDir=/very/long/path/to/a/large/work/directory");
         let mut popup = JobDetailPopup::new("7".into());
-        popup.finish(Some(&fields));
+        popup.finish(Some(&fields), false);
         let top = draw(&mut popup, 22, 4);
         assert!(top.contains("JobId   7"), "{top}");
         assert!(top.contains("WorkDir /very/long/"));
