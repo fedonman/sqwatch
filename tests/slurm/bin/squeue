@@ -14,9 +14,11 @@ while [ "$#" -gt 0 ]; do
     esac
     shift
 done
+fixture=squeue_default
+if [ "$SQWATCH_SLURM_SCENARIO" = arrays ]; then fixture=squeue_arrays; fi
 PATH=/usr/bin:/bin awk -F'|' -v fmt="$fmt" -v user="$user" '
     BEGIN {
-        split("%i %j %u %T %M %N %C %m %P %q", columns, " ")
+        split("%i %j %u %T %M %N %C %m %P %q %F %K", columns, " ")
         for (i in columns) field[columns[i]] = i
         n = split(fmt, requested, "\037")
     }
@@ -26,4 +28,4 @@ PATH=/usr/bin:/bin awk -F'|' -v fmt="$fmt" -v user="$user" '
             printf "%s%s", (col ? $col : "N/A"), (i == n ? "\n" : "\037")
         }
     }
-' "${0%/*}/../../fixtures/squeue_default.txt"
+' "${0%/*}/../../fixtures/$fixture.txt"

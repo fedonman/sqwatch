@@ -22,6 +22,24 @@ pub enum JobState {
 }
 
 impl JobState {
+    pub(crate) fn short(self) -> &'static str {
+        match self {
+            Self::Pending => "PD",
+            Self::Running => "R",
+            Self::Completing => "CG",
+            Self::Completed => "CD",
+            Self::Failed => "F",
+            Self::Cancelled => "CA",
+            Self::Timeout => "TO",
+            Self::NodeFail => "NF",
+            Self::Preempted => "PR",
+            Self::BootFail => "BF",
+            Self::Suspended => "S",
+            Self::OutOfMemory => "OOM",
+            Self::Unknown => "OTHER",
+        }
+    }
+
     pub fn all_known() -> Vec<JobState> {
         vec![
             JobState::Pending,
@@ -86,6 +104,8 @@ impl FromStr for JobState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Job {
     pub job_id: String,
+    pub array_job_id: Option<String>,
+    pub array_task_id: Option<String>,
     pub name: String,
     pub user: String,
     pub state: JobState,
@@ -112,6 +132,8 @@ impl Default for Job {
     fn default() -> Self {
         Self {
             job_id: String::new(),
+            array_job_id: None,
+            array_task_id: None,
             name: String::new(),
             user: String::new(),
             state: JobState::Unknown,
@@ -186,6 +208,7 @@ mod tests {
         ];
         for (long, short) in codes {
             let state = JobState::from_str(short).unwrap();
+            assert_eq!(state.short(), short);
             assert_eq!(state.to_string(), long, "code {}", short);
             assert_eq!(JobState::from_str(long).unwrap(), state);
             assert!(

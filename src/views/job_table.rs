@@ -1,5 +1,8 @@
+mod arrays;
+
 use std::collections::HashSet;
 
+use arrays::JobRow;
 use ratatui::{
     Frame,
     layout::Rect,
@@ -13,10 +16,20 @@ use crate::views::theme::{THEME, Theme};
 
 pub struct JobTable {
     pub tbl_state: TableState,
+    /// Filtered squeue output, including tasks hidden by grouping.
     pub jobs: Vec<Job>,
+    rows: Vec<JobRow>,
+    grouped: bool,
+    pub(crate) counts: [Option<u64>; 3],
     pub marked: Vec<usize>,
     pub primary_sort_col: usize,
     pub sort_asc: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct CancelTargets {
+    pub ids: Vec<String>,
+    pub arrays: usize,
 }
 
 impl Default for JobTable {
@@ -30,6 +43,9 @@ impl JobTable {
         Self {
             tbl_state: TableState::default(),
             jobs: Vec::new(),
+            rows: Vec::new(),
+            grouped: false,
+            counts: [Some(0); 3],
             marked: Vec::new(),
             primary_sort_col: 0,
             sort_asc: true,
@@ -37,44 +53,61 @@ impl JobTable {
     }
 
     pub fn set_jobs(&mut self, data: Vec<Job>) {
-        // Preserve marked selections across refreshes by remapping via job ID
-        let marked_ids: HashSet<&str> = self
+        self.rebuild_rows(Some(data));
+    }
+
+    pub fn toggle_arrays(&mut self) -> Result<(), &'static str> {
+        if self
             .marked
             .iter()
-            .filter_map(|&i| self.jobs.get(i))
-            .map(|j| j.job_id.as_str())
+            .filter_map(|&i| self.rows.get(i))
+            .any(|row| row.parent(&self.jobs).is_some())
+        {
+            return Err("Unmark array tasks or groups before changing views.");
+        }
+        self.grouped = !self.grouped;
+        self.rebuild_rows(None);
+        Ok(())
+    }
+
+    fn rebuild_rows(&mut self, replacement: Option<Vec<Job>>) {
+        let data = replacement.as_deref().unwrap_or(&self.jobs);
+        let (rows, counts) = arrays::rows(data, self.grouped);
+        // A mark must keep the same target and scope. Only the cursor may
+        // follow an array when squeue changes how it compresses pending tasks.
+        let marked_ids: HashSet<_> = self
+            .marked
+            .iter()
+            .filter_map(|&i| self.rows.get(i))
+            .map(|row| row.key(&self.jobs))
             .collect();
 
-        // Preserve cursor position by job ID
-        let focused_id = self
-            .tbl_state
-            .selected()
-            .and_then(|i| self.jobs.get(i))
-            .map(|j| j.job_id.clone());
-
-        // Keep cancellation order aligned with the refreshed table.
-        self.marked = data
+        self.marked = rows
             .iter()
             .enumerate()
-            .filter(|(_, j)| marked_ids.contains(j.job_id.as_str()))
+            .filter(|(_, row)| marked_ids.contains(&row.key(data)))
             .map(|(i, _)| i)
             .collect();
-        self.jobs = data;
 
-        // Restore cursor position
-        if let Some(ref id) = focused_id
-            && let Some(pos) = self.jobs.iter().position(|j| &j.job_id == id)
-        {
-            self.tbl_state.select(Some(pos));
-            return;
-        }
-
-        if let Some(sel) = self.tbl_state.selected() {
-            if sel >= self.jobs.len() {
-                self.tbl_state.select(Some(0));
-            }
-        } else if !self.jobs.is_empty() {
-            self.tbl_state.select(Some(0));
+        let selected = self.tbl_state.selected();
+        let focused = selected.and_then(|i| self.rows.get(i)).and_then(|old| {
+            let key = old.key(&self.jobs);
+            rows.iter()
+                .position(|row| row.key(data) == key)
+                .or_else(|| {
+                    let parent = old.parent(&self.jobs)?;
+                    rows.iter().position(|row| row.parent(data) == Some(parent))
+                })
+        });
+        self.tbl_state.select(
+            focused
+                .or_else(|| selected.filter(|&i| i < rows.len()))
+                .or_else(|| (!rows.is_empty()).then_some(0)),
+        );
+        self.rows = rows;
+        self.counts = counts;
+        if let Some(data) = replacement {
+            self.jobs = data;
         }
     }
 
@@ -89,11 +122,11 @@ impl JobTable {
     }
 
     pub fn everything_marked(&self) -> bool {
-        !self.jobs.is_empty() && self.marked.len() == self.jobs.len()
+        !self.rows.is_empty() && self.marked.len() == self.rows.len()
     }
 
     pub fn mark_all(&mut self) {
-        self.marked = (0..self.jobs.len()).collect();
+        self.marked = (0..self.rows.len()).collect();
     }
 
     pub fn unmark_all(&mut self) {
@@ -112,12 +145,12 @@ impl JobTable {
     }
 
     pub fn advance(&mut self) -> bool {
-        if self.jobs.is_empty() {
+        if self.rows.is_empty() {
             return false;
         }
         let prev = self.tbl_state.selected();
         let next = match prev {
-            Some(i) if i >= self.jobs.len() - 1 => 0,
+            Some(i) if i >= self.rows.len() - 1 => 0,
             Some(i) => i + 1,
             None => 0,
         };
@@ -126,12 +159,12 @@ impl JobTable {
     }
 
     pub fn retreat(&mut self) -> bool {
-        if self.jobs.is_empty() {
+        if self.rows.is_empty() {
             return false;
         }
         let prev = self.tbl_state.selected();
         let next = match prev {
-            Some(0) => self.jobs.len() - 1,
+            Some(0) => self.rows.len() - 1,
             Some(i) => i - 1,
             None => 0,
         };
@@ -189,9 +222,12 @@ impl JobTable {
             .height(1);
 
         let marked: HashSet<_> = self.marked.iter().copied().collect();
-        let data_rows = self.jobs.iter().enumerate().map(|(i, job)| {
+        let data_rows = self.rows.iter().enumerate().map(|(i, row)| {
             let is_marked = marked.contains(&i);
-            let tint = state_color(&THEME, job.state);
+            let tint = match row {
+                JobRow::Job(j) => state_color(&THEME, self.jobs[*j].state),
+                JobRow::Array(_) => THEME.accent,
+            };
 
             let row_style = if is_marked && !THEME.colors {
                 Style::default().add_modifier(Modifier::REVERSED)
@@ -204,11 +240,21 @@ impl JobTable {
                 Style::default().fg(tint)
             };
 
+            let JobRow::Job(j) = row else {
+                return Row::default().style(row_style).height(1);
+            };
+            let job = &self.jobs[*j];
             let cells: Vec<Cell> = visible
                 .iter()
                 .map(|f| {
                     let txt = match f {
                         JobField::Id => job.job_id.clone(),
+                        JobField::ArrayJobId => {
+                            job.array_job_id.clone().unwrap_or_else(|| "-".into())
+                        }
+                        JobField::ArrayTaskId => {
+                            job.array_task_id.clone().unwrap_or_else(|| "-".into())
+                        }
                         JobField::Name => {
                             if job.name.chars().count() > 30 {
                                 let truncated: String = job.name.chars().take(27).collect();
@@ -251,7 +297,11 @@ impl JobTable {
 
         let widths = visible.iter().map(JobField::width_hint);
 
-        let caption = format!("{} Jobs", self.jobs.len());
+        let caption = if self.grouped {
+            format!("{} rows · Arrays grouped (g)", self.rows.len())
+        } else {
+            format!("{} Jobs", self.jobs.len())
+        };
         let table = Table::new(data_rows, widths)
             .header(header)
             .block(
@@ -277,18 +327,53 @@ impl JobTable {
             .highlight_symbol(" \u{25b8} ");
 
         frame.render_stateful_widget(table, area, &mut self.tbl_state);
+
+        // Table cells cannot span columns. Draw summaries across the row
+        // after Table has scrolled the selection into view and styled it.
+        if self.grouped && area.width > 5 && area.height > 3 {
+            let start = self.tbl_state.offset();
+            for (y, row) in (area.y + 2..area.bottom() - 1).zip(self.rows.iter().skip(start)) {
+                if let JobRow::Array(array) = row {
+                    let line = Rect::new(area.x + 4, y, area.width - 5, 1);
+                    frame.render_widget(Paragraph::new(array.label(line.width)), line);
+                }
+            }
+        }
     }
 
     pub fn focused_job(&self) -> Option<&Job> {
-        self.tbl_state.selected().and_then(|i| self.jobs.get(i))
+        match self.rows.get(self.tbl_state.selected()?)? {
+            JobRow::Job(i) => self.jobs.get(*i),
+            JobRow::Array(_) => None,
+        }
     }
 
     pub fn marked_job_ids(&self) -> Vec<String> {
         self.marked
             .iter()
-            .filter_map(|&i| self.jobs.get(i))
-            .map(|j| j.job_id.clone())
+            .filter_map(|&i| self.rows.get(i))
+            .map(|row| row.key(&self.jobs).0.to_owned())
             .collect()
+    }
+
+    pub(crate) fn cancel_targets(&self) -> CancelTargets {
+        if self.marked.is_empty()
+            && let Some(i) = self.tbl_state.selected()
+            && let Some(JobRow::Array(array)) = self.rows.get(i)
+        {
+            return CancelTargets {
+                ids: vec![array.id.clone()],
+                arrays: 1,
+            };
+        }
+        CancelTargets {
+            ids: self.marked_job_ids(),
+            arrays: self
+                .marked
+                .iter()
+                .filter(|&&i| matches!(self.rows.get(i), Some(JobRow::Array(_))))
+                .count(),
+        }
     }
 }
 
@@ -311,6 +396,84 @@ fn state_color(theme: &Theme, s: JobState) -> Color {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn job(id: &str) -> Job {
+        Job {
+            job_id: id.into(),
+            ..Job::default()
+        }
+    }
+
+    #[test]
+    fn range_changes_follow_the_parent_only_for_the_cursor() {
+        let mut table = JobTable::new();
+        table.set_jobs(vec![job("45_[1-5]"), job("40")]);
+        table.flip_selection();
+        table.set_jobs(vec![job("40"), job("45_[2-5]"), job("45_1")]);
+        assert!(table.marked.is_empty());
+        assert_eq!(table.focused_job().unwrap().job_id, "45_[2-5]");
+        table.toggle_arrays().unwrap();
+        assert_eq!(table.cancel_targets().ids, ["45"]);
+        table.flip_selection();
+        table.set_jobs(vec![job("45_1"), job("40"), job("45_[3-5]")]);
+        assert_eq!(table.marked_job_ids(), ["45"]);
+        assert_eq!(table.tbl_state.selected(), Some(0));
+        assert!(table.toggle_arrays().is_err());
+        table.set_jobs(vec![job("45")]);
+        assert!(table.marked.is_empty());
+        assert!(table.cancel_targets().ids.is_empty());
+    }
+
+    #[test]
+    fn mark_all_targets_each_parent_once_and_keeps_plain_jobs_in_queue_order() {
+        let mut table = JobTable::new();
+        let mut jobs = (0..5000)
+            .map(|i| job(&format!("15_{i}")))
+            .collect::<Vec<_>>();
+        jobs.insert(1, job("16"));
+        jobs.insert(2, job("17+1"));
+        jobs.insert(3, job("18_0"));
+        table.set_jobs(jobs);
+        table.advance();
+        table.flip_selection();
+        table.toggle_arrays().unwrap();
+        assert_eq!(table.marked_job_ids(), ["16"]);
+        table.retreat();
+        assert_eq!(table.cancel_targets().ids, ["16"]);
+        table.mark_all();
+        assert!(table.everything_marked());
+        let targets = table.cancel_targets();
+        assert_eq!(targets.ids, ["15", "16", "17+1", "18"]);
+        assert_eq!(targets.arrays, 2);
+        table.unmark_all();
+        table.toggle_arrays().unwrap();
+        assert_eq!(table.focused_job().unwrap().job_id, "15_0");
+    }
+
+    #[test]
+    fn array_summary_fits_the_default_table_after_scrolling() {
+        use crate::backend::query::{FIELD_SEP, decode_squeue_output};
+        use ratatui::{Terminal, backend::TestBackend};
+
+        let raw = "9|RUNNING\n7654321_7|RUNNING\n7654321_[8-107]|PENDING\n7654321_6|OUT_OF_MEMORY";
+        let mut table = JobTable::new();
+        table.set_jobs(decode_squeue_output(
+            &raw.replace('|', FIELD_SEP),
+            &["%i", "%T"].join(FIELD_SEP),
+        ));
+        table.toggle_arrays().unwrap();
+        table.advance();
+        let mut terminal = Terminal::new(TestBackend::new(60, 4)).unwrap();
+        terminal
+            .draw(|f| table.render(f, f.area(), &JobField::defaults(), &[], true))
+            .unwrap();
+        let buf = terminal.backend().buffer();
+        let line = (0..60).map(|x| buf[(x, 2)].symbol()).collect::<String>();
+        assert!(
+            line.contains("7654321  102 tasks  1 R / 100 PD / 1 OOM"),
+            "{line}"
+        );
+    }
 
     #[test]
     fn limit_and_left_show_full_durations_or_dashes() {
@@ -390,10 +553,6 @@ mod tests {
 
     #[test]
     fn refresh_tracks_marks_and_cursor_by_job_id() {
-        let job = |id: &str| Job {
-            job_id: id.into(),
-            ..Job::default()
-        };
         let mut table = JobTable::new();
         table.set_jobs(vec![job("1"), job("2"), job("3"), job("4")]);
         table.mark_all();
