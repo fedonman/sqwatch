@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The dashboard exits with an input error if its terminal worker stops. [PR #123](https://github.com/fedonman/sqwatch/pull/123)
 - Empty or relative `XDG_CONFIG_HOME` values now fall back to `$HOME/.config`. [PR #125](https://github.com/fedonman/sqwatch/pull/125)
 - On Unix, saving configuration limits access to the owner and preserves stricter owner permissions. [PR #127](https://github.com/fedonman/sqwatch/pull/127)
+- The changelog check compares Unreleased bullets against the pull request base and allows dated release promotions. [PR #129](https://github.com/fedonman/sqwatch/pull/129)
 
 ## [0.4.0] - 2026-12-28
 

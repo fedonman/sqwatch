@@ -79,18 +79,27 @@ jobs:
         with:
           fetch-depth: 0
       - name: Check CHANGELOG documents this PR's changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
         run: |
-          section=$(awk '/^## \[Unreleased\]/{f=1; next} /^## \[/{f=0} f' CHANGELOG.md)
-          if echo "$section" | grep -q '^- '; then
-            echo "Found an Unreleased changelog entry."
-            exit 0
-          fi
-          # A release PR promotes [Unreleased] into a dated version section, which
-          # legitimately leaves [Unreleased] empty. Accept it if this PR adds one.
-          git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
-          if git diff FETCH_HEAD -- CHANGELOG.md | grep -qE '^\+## \[[0-9]'; then
-            echo "Release PR: a new version section was added; empty [Unreleased] is expected."
-            exit 0
-          fi
-          echo "::error::Add a bullet under '## [Unreleased]' in CHANGELOG.md."
-          exit 1
+          # Read the PR base on stdin, then the checked-out merge result.
+          git show "$BASE_SHA:CHANGELOG.md" | awk '
+            function entry(key) {
+              if (FILENAME == "-") base[key] = 1
+              else if (!(key in base)) added = 1
+            }
+            FNR == 1 { unreleased = 0 }
+            { sub(/[[:space:]]+$/, "") }
+            /^## / { unreleased = ($0 == "## [Unreleased]") }
+            unreleased && /^- / { entry($0) }
+
+            # A release can empty Unreleased. Compare versions so date edits do not count.
+            /^## \[[0-9]+\.[0-9]+\.[0-9]+\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$/ { entry($2) }
+            END {
+              if (!added) {
+                print "::error::Add a bullet under ## [Unreleased] in CHANGELOG.md."
+                exit 1
+              }
+            }
+          ' - CHANGELOG.md
