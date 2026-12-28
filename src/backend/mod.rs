@@ -19,6 +19,10 @@ pub enum JobState {
     BootFail,
     Suspended,
     OutOfMemory,
+    Configuring,
+    StageOut,
+    Deadline,
+    Requeued,
     Unknown,
 }
 
@@ -37,6 +41,10 @@ impl JobState {
             Self::BootFail => "BF",
             Self::Suspended => "S",
             Self::OutOfMemory => "OOM",
+            Self::Configuring => "CF",
+            Self::StageOut => "SO",
+            Self::Deadline => "DL",
+            Self::Requeued => "RQ",
             Self::Unknown => "OTHER",
         }
     }
@@ -55,6 +63,10 @@ impl JobState {
             JobState::BootFail,
             JobState::Suspended,
             JobState::OutOfMemory,
+            JobState::Configuring,
+            JobState::StageOut,
+            JobState::Deadline,
+            JobState::Requeued,
         ]
     }
 }
@@ -74,6 +86,10 @@ impl fmt::Display for JobState {
             JobState::BootFail => "BOOT_FAIL",
             JobState::Suspended => "SUSPENDED",
             JobState::OutOfMemory => "OUT_OF_MEMORY",
+            JobState::Configuring => "CONFIGURING",
+            JobState::StageOut => "STAGE_OUT",
+            JobState::Deadline => "DEADLINE",
+            JobState::Requeued => "REQUEUED",
             JobState::Unknown => "OTHER",
         };
         write!(f, "{}", label)
@@ -97,6 +113,10 @@ impl FromStr for JobState {
             "BOOT_FAIL" | "BF" => Ok(JobState::BootFail),
             "SUSPENDED" | "S" => Ok(JobState::Suspended),
             "OUT_OF_MEMORY" | "OOM" => Ok(JobState::OutOfMemory),
+            "CONFIGURING" | "CF" => Ok(JobState::Configuring),
+            "STAGE_OUT" | "SO" => Ok(JobState::StageOut),
+            "DEADLINE" | "DL" => Ok(JobState::Deadline),
+            "REQUEUED" | "RQ" => Ok(JobState::Requeued),
             _ => Ok(JobState::Unknown),
         }
     }
@@ -206,6 +226,10 @@ mod tests {
             ("BOOT_FAIL", "BF"),
             ("SUSPENDED", "S"),
             ("OUT_OF_MEMORY", "OOM"),
+            ("CONFIGURING", "CF"),
+            ("STAGE_OUT", "SO"),
+            ("DEADLINE", "DL"),
+            ("REQUEUED", "RQ"),
         ];
         for (long, short) in codes {
             let state = JobState::from_str(short).unwrap();

@@ -456,11 +456,12 @@ fn display_id(id: &str, width: usize) -> String {
 
 fn state_color(theme: &Theme, s: JobState) -> Color {
     match s {
-        JobState::Pending => theme.pending,
-        JobState::Running | JobState::Completing => theme.running,
+        JobState::Pending | JobState::Configuring | JobState::Requeued => theme.pending,
+        JobState::Running | JobState::Completing | JobState::StageOut => theme.running,
         JobState::Completed => theme.completed,
         JobState::Failed
         | JobState::Timeout
+        | JobState::Deadline
         | JobState::NodeFail
         | JobState::BootFail
         | JobState::OutOfMemory => theme.error,
@@ -739,6 +740,10 @@ mod tests {
 
         let theme = Theme::colored();
         let state_color = |s| state_color(&theme, s);
+        assert_eq!(state_color(Configuring), state_color(Pending));
+        assert_eq!(state_color(Requeued), state_color(Pending));
+        assert_eq!(state_color(StageOut), state_color(Completing));
+        assert_eq!(state_color(Deadline), state_color(Timeout));
         assert_eq!(state_color(OutOfMemory), state_color(Failed));
         assert_eq!(state_color(Preempted), state_color(Cancelled));
         for state in JobState::all_known() {
