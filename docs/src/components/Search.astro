@@ -1,0 +1,16 @@
+---
+import Search from '@astrojs/starlight/components/Search.astro';
+---
+
+<Search />
+
+<script>
+  // Include Starlight's platform-specific shortcut in the visible and spoken label.
+  const search = document.querySelector('site-search [data-open-modal]');
+  const hint = search?.querySelector('kbd');
+  if (search && hint) {
+    const keys = Array.from(hint.children, (key) => key.textContent);
+    hint.textContent = ' ' + keys.join('+');
+    search.setAttribute('aria-label', search.textContent.trim());
+  }
+</script>

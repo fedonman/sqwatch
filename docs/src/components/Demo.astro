@@ -1,0 +1,141 @@
+---
+import { Maximize, Minimize, Play, Square } from '@lucide/astro';
+import sharp from 'sharp';
+
+const { demo, title } = Astro.locals.starlightRoute.entry.data;
+if (!demo) throw new Error(`Missing demo for ${title}`);
+const gif = `demos/${demo.name}.gif`;
+const { delay } = await sharp(`public/${gif}`).metadata();
+if (!delay?.length) throw new Error(`Expected an animated GIF at ${gif}`);
+const seconds = Math.round(delay.reduce((sum, ms) => sum + ms, 0) / 1000);
+const duration = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+---
+
+<sqwatch-demo data-pagefind-ignore>
+  <figure>
+    <div class="player">
+      <img src={`${import.meta.env.BASE_URL}previews/${demo.name}.webp`}
+        width="1080" height="900" alt={demo.alt} />
+      <div class="controls">
+        <a href={import.meta.env.BASE_URL + gif} class="play">Open GIF</a>
+        <button class="play" hidden>
+          <span><Play size={16} fill="currentColor" /> Play demo</span>
+          <span><Square size={14} fill="currentColor" /> Stop demo</span>
+        </button>
+        <span class="time">{duration}</span>
+        <button class="zoom" hidden>
+          <span><Maximize size={16} /> Enlarge</span>
+          <span><Minimize size={16} /> Close</span>
+        </button>
+      </div>
+    </div>
+  </figure>
+  <dialog aria-label={title} closedby="any"></dialog>
+</sqwatch-demo>
+
+<script>
+  class SqwatchDemo extends HTMLElement {
+    connectedCallback() {
+      const figure = this.querySelector('figure')!;
+      const player = this.querySelector<HTMLElement>('.player')!;
+      const image = this.querySelector('img')!;
+      const poster = image.src;
+      const link = this.querySelector('a')!;
+      const play = this.querySelector<HTMLButtonElement>('button.play')!;
+      const zoom = this.querySelector<HTMLButtonElement>('.zoom')!;
+      const dialog = this.querySelector('dialog')!;
+
+      // Keep the link to the original GIF functional without JavaScript.
+      link.hidden = true;
+      play.hidden = zoom.hidden = false;
+
+      play.onclick = () => {
+        const playing = play.classList.toggle('playing');
+        image.src = playing ? link.href : poster;
+      };
+
+      zoom.onclick = () => {
+        if (dialog.open) return dialog.close();
+        figure.style.height = `${figure.offsetHeight}px`;
+        dialog.append(player);
+        dialog.showModal();
+      };
+      dialog.onclose = () => {
+        figure.prepend(player);
+        figure.style.height = '';
+        zoom.focus({ preventScroll: true });
+      };
+    }
+  }
+
+  customElements.define('sqwatch-demo', SqwatchDemo);
+</script>
+
+<style>
+  .player {
+    overflow: hidden;
+    border-radius: 0.875rem;
+    color: #f7f6ff;
+    background: #0c0b18;
+    box-shadow: 0 0.6rem 1.6rem #100d2814;
+    position: relative;
+  }
+  img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .controls, span {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .play:not(.playing) span:last-child, .playing span:first-child,
+  figure .zoom span:last-child, dialog .zoom span:first-child {
+    display: none;
+  }
+  .controls {
+    padding: 0.4rem 0.8rem;
+    background: #1d1b32;
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+  .controls :is(button, a) {
+    cursor: pointer;
+    background: none;
+    border: 0;
+    color: inherit;
+    padding: 0.5rem;
+    font: inherit;
+    text-decoration: none;
+  }
+  .controls .play {
+    color: #6af0d4;
+  }
+  .play::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 3.25rem;
+  }
+  .controls :is(button, a):hover span {
+    text-decoration: underline;
+    text-underline-offset: 0.25em;
+  }
+  .time {
+    font: 0.82rem var(--sl-font-mono);
+    color: #c9c4df;
+    margin-right: auto;
+  }
+  dialog {
+    width: min(1080px, 96vw, (96dvh - 3.5rem) * 1.2);
+    max-width: none;
+    border: 0;
+    border-radius: 0.875rem;
+    background: transparent;
+    padding: 0;
+    margin: auto;
+  }
+  dialog::backdrop {
+    background: #080619da;
+  }
+</style>

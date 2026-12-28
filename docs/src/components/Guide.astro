@@ -1,0 +1,15 @@
+---
+import MarkdownContent from '@astrojs/starlight/components/MarkdownContent.astro';
+import Demo from './Demo.astro';
+
+const { demo, hero } = Astro.locals.starlightRoute.entry.data;
+---
+
+{demo && !hero ? (
+  <div class="guide-grid">
+    <MarkdownContent><slot /></MarkdownContent>
+    <Demo />
+  </div>
+) : (
+  <MarkdownContent><slot /></MarkdownContent>
+)}
