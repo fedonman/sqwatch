@@ -1,0 +1,25 @@
+---
+title: Slurm jobs in your terminal
+description: Use sqwatch to see which jobs are running, find out why others are waiting, and follow output from your cluster login node.
+sidebar:
+  label: Overview
+hero: {}
+demo:
+  name: overview
+  frame: 500
+  alt: A job starts, its script and logs appear beside the queue, and a report starts after its dependency finishes.
+next: false
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+## Explore by task
+
+<CardGrid>
+  <LinkCard title="Find a job" href="./filters/" description="Save a view of running jobs whose names start with train." />
+  <LinkCard title="Check a pending job" href="./priority/" description="Look up a start estimate and see how priority is calculated." />
+  <LinkCard title="Track an array" href="./arrays/" description="Count completed tasks and inspect the ones still waiting." />
+  <LinkCard title="Follow a log" href="./logs/" description="Read earlier output and jump back to the latest line." />
+  <LinkCard title="Check remaining time" href="./time/" description="Sort runs by how close they are to their time limit." />
+  <LinkCard title="Watch a metrics file" href="./metrics/" description="Show each job’s JSON output in a custom panel." />
+</CardGrid>

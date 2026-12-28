@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The filter sidebar accepts a job ID pattern that runs before array grouping. [PR #145](https://github.com/fedonman/sqwatch/pull/145)
 - The table and state filter recognize CONFIGURING, STAGE_OUT, DEADLINE and REQUEUED jobs. [PR #147](https://github.com/fedonman/sqwatch/pull/147)
 - The Slurm test fixture applies state, partition and QoS filters to queue rows. [PR #149](https://github.com/fedonman/sqwatch/pull/149)
+- A searchable documentation site pairs step-by-step guides with an overview and 14 feature demos. [PR #170](https://github.com/fedonman/sqwatch/pull/170)
 
 ### Changed
 

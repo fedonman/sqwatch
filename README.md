@@ -10,6 +10,8 @@
 
 A lightweight terminal UI for watching and managing SLURM job queues in real time.
 
+[Watch the overview](https://github.com/fedonman/sqwatch/blob/main/docs/public/demos/overview.gif) · [Documentation and feature demos](https://github.com/fedonman/sqwatch/tree/main/docs) · [Keyboard shortcuts](#keybindings)
+
 `sqwatch` gives you a live, interactive dashboard for your SLURM cluster right in the terminal. You can browse jobs, read their scripts and logs, and cancel jobs without leaving the command line.
 Use the [filter sidebar](#filter-sidebar) to narrow the queue by username, job name, account, job ID, state, node, partition, or QoS.
 

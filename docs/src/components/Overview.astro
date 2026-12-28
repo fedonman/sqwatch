@@ -1,0 +1,71 @@
+---
+import { Code, LinkButton } from '@astrojs/starlight/components';
+import Hero from '@astrojs/starlight/components/Hero.astro';
+import PageTitle from '@astrojs/starlight/components/PageTitle.astro';
+import Demo from './Demo.astro';
+
+const { description, demo } = Astro.locals.starlightRoute.entry.data;
+---
+
+{demo ? (
+  <div class="guide-grid intro">
+    <div>
+      <p class="eyebrow">Slurm queue watcher</p>
+      <PageTitle />
+      <p class="summary">{description}</p>
+      <div class="actions">
+        <LinkButton href="./install/" icon="right-arrow">Get started</LinkButton>
+        <LinkButton href="./shortcuts/" variant="secondary">Keyboard shortcuts</LinkButton>
+      </div>
+      <Code code="cargo install sqwatch" lang="sh" frame="none" />
+      <p class="hint">Use Rust 1.90+ for Cargo or download a <a href="./install/#prebuilt-binaries">prebuilt binary</a>.</p>
+    </div>
+    <Demo />
+  </div>
+) : <Hero />}
+
+<style>
+  .intro {
+    align-items: center;
+    padding-block: 1rem 2rem;
+  }
+  .eyebrow {
+    font: 700 0.8rem var(--sl-font-mono);
+    color: var(--sl-color-text-accent);
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+  }
+  .intro :global(h1) {
+    font-size: clamp(2.4rem, 4vw, 4rem);
+    line-height: 1.04;
+    text-wrap: balance;
+  }
+  .summary {
+    margin-top: 1.25rem;
+    font-size: clamp(1.05rem, 1.25vw, 1.22rem);
+    line-height: 1.55;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-block: 1.6rem;
+  }
+  .actions :global(a) {
+    font-size: 0.94rem;
+    font-weight: 600;
+    padding: 0.7rem 1rem;
+    border-radius: 0.55rem;
+  }
+  .actions :global(.secondary) {
+    border-color: var(--line);
+  }
+  .actions :global(a:hover) {
+    box-shadow: 0 0 0 3px var(--sl-color-accent-low);
+  }
+  .hint {
+    margin-top: 0.5rem;
+    font-size: 0.85rem;
+    color: var(--sl-color-gray-3);
+  }
+</style>
