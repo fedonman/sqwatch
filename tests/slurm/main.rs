@@ -428,6 +428,34 @@ fn only_the_first_invocation_fails_when_requested() {
     });
 }
 
+#[test]
+fn fail_first_rejects_exactly_one_concurrent_call() {
+    use std::{io::pipe, process::Command};
+
+    with_slurm("fail-first-scancel", || {
+        let ids = [
+            "1001", "1002", "1003", "1004", "1005", "1006", "1007", "1008",
+        ];
+        // Release all eight shells together by closing the pipe's only writer.
+        let (reader, start) = pipe().unwrap();
+        let children = ids.map(|id| {
+            Command::new("/bin/sh")
+                .args(["-c", "read -r go || :; exec scancel \"$1\"", "sh", id])
+                .stdin(reader.try_clone().unwrap())
+                .spawn()
+                .unwrap()
+        });
+        drop(start);
+
+        let mut codes = children.map(|mut child| child.wait().unwrap().code().unwrap());
+        codes.sort_unstable();
+        assert_eq!(codes, [0, 0, 0, 0, 0, 0, 0, 42]);
+        let mut logged = calls("scancel");
+        logged.sort_unstable();
+        assert_eq!(logged, ids.map(|id| [id]));
+    });
+}
+
 fn press(dashboard: &mut Dashboard, key: KeyEvent) -> String {
     send(dashboard, Signal::Keyboard(key))
 }
