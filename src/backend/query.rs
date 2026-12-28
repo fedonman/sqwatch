@@ -30,9 +30,20 @@ impl<'a> UserFilter<'a> {
     }
 }
 
+/// squeue treats commas as separators, but the sidebar selects one account.
+pub(crate) fn parse_account(text: &str) -> Result<Option<&str>, &'static str> {
+    let account = text.trim();
+    if account.contains(',') {
+        return Err("Enter a single account");
+    }
+    Ok((!account.is_empty()).then_some(account))
+}
+
 #[derive(Debug, Clone)]
 pub struct QueryParams {
     pub user: Option<String>,
+    /// Passed to squeue as `--account` after trimming. The UI accepts one account.
+    pub account: Option<String>,
     pub statuses: Vec<JobState>,
     pub partitions: Vec<String>,
     pub qos: Vec<String>,
@@ -47,6 +58,7 @@ impl Default for QueryParams {
     fn default() -> Self {
         Self {
             user: None,
+            account: None,
             statuses: Vec::new(),
             partitions: Vec::new(),
             qos: Vec::new(),
@@ -79,6 +91,11 @@ impl QueryParams {
         if let UserFilter::Exact(user) = self.user_filter() {
             args.push("--user".into());
             args.push(user.into());
+        }
+        let account = self.account.as_deref().unwrap_or_default().trim();
+        if !account.is_empty() {
+            args.push("--account".into());
+            args.push(account.into());
         }
 
         if !self.statuses.is_empty() {
@@ -267,6 +284,17 @@ mod tests {
         assert_eq!(p.user_filter(), UserFilter::Exact("lab-user_2"));
         let args = p.build_args();
         assert!(args.windows(2).any(|pair| pair == ["--user", "lab-user_2"]));
+    }
+
+    #[test]
+    fn blank_accounts_are_omitted() {
+        for account in [None, Some(String::new()), Some("  ".into())] {
+            let params = QueryParams {
+                account,
+                ..QueryParams::default()
+            };
+            assert!(!params.build_args().iter().any(|arg| arg == "--account"));
+        }
     }
 
     #[test]

@@ -184,8 +184,69 @@ fn invalid_saved_filters_warn_together_on_startup() {
 fn empty_saved_user_keeps_all_users_without_a_warning() {
     with_slurm_env("ok", &[("USER", "bob")], || {
         let dashboard = start_with_saved_filters(r#"{"user":""}"#);
+        assert!(dashboard.params.account.is_none());
         assert_eq!(dashboard.table.jobs.len(), 3);
         assert!(dashboard.notice.is_empty());
+    });
+}
+
+#[test]
+fn saved_account_and_user_reach_squeue_with_both_columns_hidden() {
+    with_slurm("ok", || {
+        save_layout(&VisibleWidgets {
+            filters: true,
+            ..VisibleWidgets::default()
+        })
+        .unwrap();
+        save_columns(&[JobField::Id], &[]).unwrap();
+        save_filters(&QueryParams {
+            user: Some("alice".into()),
+            account: Some("lab.2026".into()),
+            ..QueryParams::default()
+        })
+        .unwrap();
+        let mut dashboard = Dashboard::new().unwrap();
+        let query = &calls("squeue")[1];
+        assert!(query.windows(2).any(|args| args == ["--user", "alice"]));
+        assert!(
+            query
+                .windows(2)
+                .any(|args| args == ["--account", "lab.2026"])
+        );
+        assert_eq!(dashboard.params.columns(), ["%i", "%T"]);
+
+        dashboard.focus = FocusWidget::Sidebar;
+        let ctrl = |ch| KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL);
+        for key in [KeyCode::Down, KeyCode::Down, KeyCode::Enter] {
+            press(&mut dashboard, key.into());
+        }
+        let screen = press(&mut dashboard, KeyCode::Char(',').into());
+        assert!(screen.contains("Account"));
+        assert!(screen.contains("lab.2026,"));
+        press(&mut dashboard, ctrl('s'));
+        assert!(dashboard.filter_tree.is_editing());
+        assert!(dashboard.notice.contains("single account"));
+        assert_eq!(dashboard.params.account.as_deref(), Some("lab.2026"));
+
+        press(&mut dashboard, ctrl('u'));
+        press(&mut dashboard, ctrl('s'));
+        assert!(!dashboard.filter_tree.is_editing());
+        let saved = load_filters().unwrap().unwrap();
+        assert!(saved.account.is_none());
+        assert_eq!(saved.user.as_deref(), Some("alice"));
+        let args = dashboard.params.build_args();
+        assert!(!args.iter().any(|arg| arg == "--account"));
+    });
+}
+
+#[test]
+fn invalid_saved_account_warns_and_preserves_the_user() {
+    with_slurm("ok", || {
+        let dashboard = start_with_saved_filters(r#"{"user":"alice","account":"lab1,lab2"}"#);
+        assert!(dashboard.notice.contains("Invalid saved account"));
+        let query = &calls("squeue")[1];
+        assert!(!query.iter().any(|arg| arg == "--account"));
+        assert!(query.windows(2).any(|args| args == ["--user", "alice"]));
     });
 }
 

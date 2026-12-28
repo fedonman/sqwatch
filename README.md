@@ -21,7 +21,7 @@ A lightweight terminal UI for watching and managing SLURM job queues in real tim
 ## Features
 
 - **Live queue view.** An auto-refreshing job table with color-coded states (pending, running, failed, completed, suspended, out of memory, and so on). Your selection and cursor position survive each refresh, and jobs are fetched on a background thread so the UI never stalls.
-- **Filtering.** A persistent sidebar filters by user (exact or regex), job name (regex), state, partition, QoS, or node. Partitions, QoS values, and nodes are read from the cluster automatically. Filter settings are saved to disk and restored the next time you launch.
+- **Filtering.** A persistent sidebar filters by user (exact or regex), job name (regex), account (exact), state, partition, QoS, or node. Partitions, QoS values, and nodes are read from the cluster automatically. Filter settings are saved to disk and restored the next time you launch.
 - **Column configuration.** Choose which `squeue` fields to show, reorder them, and set multi-level sort priorities. Column settings are saved too.
 - **Script inspector.** View the submission script for any job, with syntax highlighting through [`bat`](https://github.com/sharkdp/bat) when it is installed, or plain text with line numbers when it isn't. Scripts load on a background thread.
 - **Log viewer.** Tail stdout and stderr logs in real time. Changes to the files are picked up automatically with the `notify` crate.
@@ -109,7 +109,7 @@ Settings are stored in `~/.config/sqwatch/` (or `$XDG_CONFIG_HOME/sqwatch/`):
 
 | File | Contents |
 |------|----------|
-| `filters.json` | The saved filter set (user, states, partitions, QoS, nodes, name pattern) |
+| `filters.json` | The saved filter set (user, name pattern, account, states, partitions, QoS, nodes) |
 | `columns.json` | Visible columns and sort order |
 | `layout.json` | Widget visibility, custom widget definitions and the table's share of the width (`table_percent`) |
 | `settings.json` | Auto-refresh interval in seconds (`refresh_secs`) |
@@ -188,6 +188,9 @@ To cancel individual tasks, keep the array expanded and mark those rows. Unmark 
 
 An exact username such as `alice` goes directly to `squeue --user alice`.
 Use a regex such as `^ali` for a prefix or `.*ali.*` for a substring. sqwatch matches these patterns locally after fetching jobs for all users.
+
+Enter one exact Slurm account in **Account** to restrict the queue to that allocation. For example, `lab.2026` adds `--account lab.2026` to the query even when the Account column is hidden. You can combine this with **Username** or leave **Account** blank to include all accounts.
+
 **States (all)** includes completed and failed jobs. Check one or more states to restrict the query, or clear the last check to restore `--states all`.
 
 | Key | Action |
@@ -199,9 +202,9 @@ Use a regex such as `^ali` for a prefix or `.*ali.*` for a substring. sqwatch ma
 | `Home` / `End` (while editing) | Jump to the start or end of the field |
 | `Backspace` / `Delete` (while editing) | Remove the character before or under the cursor |
 | `Ctrl+U` / `Ctrl+W` (while editing) | Clear the field or delete the previous word |
-| `Enter` / `Esc` (while editing) | Apply the pattern, or discard the edit |
+| `Enter` / `Esc` (while editing) | Apply the field or discard the edit |
 | `Ctrl+R` (outside editing) | Clear all filters |
-| `Ctrl+S` | Apply the current edit and save all filters to disk. An invalid regex stays open for correction and nothing is saved. |
+| `Ctrl+S` | Apply the current edit and save all filters to disk. An invalid field stays open for correction and nothing is saved. |
 
 ### Column / Sort Configuration
 
@@ -264,7 +267,7 @@ src/
     ├── chrome.rs           # Titlebar, statusbar, and layout framing
     ├── job_detail.rs       # Scrollable job details and scheduling information
     ├── job_table.rs        # Job list table with selection and sorting
-    ├── filter_tree.rs      # Persistent filter sidebar with regex text fields and checkbox lists
+    ├── filter_tree.rs      # Persistent filter sidebar with text fields and checkbox lists
     ├── fields.rs           # Column and sort configuration dialog
     ├── script_widget.rs    # Job script viewer with optional bat highlighting
     ├── output_widget.rs    # Live log viewer (stdout/stderr)
