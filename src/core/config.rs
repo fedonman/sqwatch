@@ -209,7 +209,7 @@ impl SavedColumns {
             .sort
             .iter()
             .filter_map(|s| {
-                let field = resolve(&s.field)?;
+                let field = resolve(&s.field).filter(JobField::is_sortable)?;
                 let direction = match s.direction.as_str() {
                     "desc" => SortDirection::Desc,
                     _ => SortDirection::Asc,
@@ -452,6 +452,19 @@ mod tests {
         let (layout, unknown) = parse_columns(&json);
         assert_eq!(layout, Some((columns, sort)));
         assert!(unknown.is_empty());
+    }
+
+    #[test]
+    fn saved_gpu_column_is_kept_but_its_sort_key_is_ignored() {
+        let (layout, _) = parse_columns(
+            r#"{"columns": ["Id", "Gres"],
+                "sort": [{"field": "Gres", "direction": "desc"},
+                         {"field": "Id", "direction": "asc"}]}"#,
+        );
+        let (columns, sort) = layout.unwrap();
+        assert_eq!(columns, [JobField::Id, JobField::Gres]);
+        assert_eq!(sort.len(), 1);
+        assert_eq!(sort[0].field, JobField::Id);
     }
 
     #[test]

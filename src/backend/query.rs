@@ -183,6 +183,7 @@ pub fn decode_squeue_output(raw: &str, fmt: &str) -> Vec<Job> {
                 "%D" => job.num_nodes = val.parse().unwrap_or(0),
                 "%N" => job.nodelist = Some(val),
                 "%C" => job.num_cpus = val.parse().unwrap_or(0),
+                "%b" => job.gres = (val != "(null)").then_some(val),
                 "%m" => job.min_memory = val,
                 "%P" => job.partition = val,
                 "%q" => job.qos = val,

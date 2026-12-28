@@ -24,6 +24,7 @@ pub enum JobField {
     Nodes,
     Node,
     CPUs,
+    Gres,
     Time,
     Memory,
     Account,
@@ -47,6 +48,7 @@ impl JobField {
             JobField::Nodes => "Nodes",
             JobField::Node => "Node",
             JobField::CPUs => "CPUs",
+            JobField::Gres => "GPU",
             JobField::Time => "Time",
             JobField::Memory => "Memory",
             JobField::Account => "Account",
@@ -70,6 +72,7 @@ impl JobField {
             JobField::Nodes => "%D",
             JobField::Node => "%N",
             JobField::CPUs => "%C",
+            JobField::Gres => "%b",
             JobField::Time => "%M",
             JobField::Memory => "%m",
             JobField::Account => "%a",
@@ -80,6 +83,11 @@ impl JobField {
             JobField::EndTime => "%e",
             JobField::PendReason => "%r",
         }
+    }
+
+    pub(crate) fn is_sortable(&self) -> bool {
+        // squeue accepts %b in --format but rejects b in --sort.
+        !matches!(self, JobField::Gres)
     }
 
     pub fn width_hint(&self) -> Constraint {
@@ -93,6 +101,7 @@ impl JobField {
             JobField::Nodes => Constraint::Percentage(4),
             JobField::Node => Constraint::Percentage(10),
             JobField::CPUs => Constraint::Percentage(4),
+            JobField::Gres => Constraint::Min(16),
             JobField::Time => Constraint::Percentage(7),
             JobField::Memory => Constraint::Percentage(6),
             JobField::Account => Constraint::Percentage(7),
@@ -116,6 +125,7 @@ impl JobField {
             JobField::Nodes,
             JobField::Node,
             JobField::CPUs,
+            JobField::Gres,
             JobField::Time,
             JobField::Memory,
             JobField::Account,
@@ -336,10 +346,21 @@ impl FieldSelector {
         frame.render_stateful_widget(sort_list_widget, cols[2], &mut self.sort_state);
     }
 
+    fn selected_active(&self) -> Option<JobField> {
+        self.active.get(self.active_state.selected()?).copied()
+    }
+
     fn draw_hints(&self, frame: &mut Frame, area: Rect) {
         let hint = match self.focus {
             FieldFocus::Pool => {
                 "\u{2191}/\u{2193}: Navigate | \u{2190}/\u{2192}: Switch lists | Enter: Add to Selected"
+            }
+            FieldFocus::Active
+                if self
+                    .selected_active()
+                    .is_some_and(|field| !field.is_sortable()) =>
+            {
+                "\u{2191}/\u{2193}: Navigate | \u{2190}/\u{2192}: Switch lists | Cannot sort | Del: Remove | Shift+\u{2191}/\u{2193}: Move"
             }
             FieldFocus::Active => {
                 "\u{2191}/\u{2193}: Navigate | \u{2190}/\u{2192}: Switch lists | Enter: Add to Sort | Del: Remove | Shift+\u{2191}/\u{2193}: Move"
@@ -487,11 +508,10 @@ impl FieldSelector {
                 FieldAction::Noop
             }
             KeyCode::Enter => {
-                if let Some(cur) = self.active_state.selected()
-                    && !self.active.is_empty()
-                    && cur < self.active.len()
-                {
-                    let field = self.active[cur];
+                if let Some(field) = self.selected_active() {
+                    if !field.is_sortable() {
+                        return FieldAction::Noop;
+                    }
                     let already_sorting = self.sort_list.iter().any(|of| of.field == field);
                     if !already_sorting {
                         self.sort_list.push(OrderedField {
@@ -633,4 +653,32 @@ pub enum FieldAction {
     Dismiss,
     Confirm,
     Save,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crossterm::event::KeyCode;
+
+    #[test]
+    fn gpu_can_be_added_to_the_table_but_not_to_the_sort_order() {
+        let mut picker = FieldSelector::new(JobField::defaults(), vec![]);
+        assert!(!picker.active.contains(&JobField::Gres));
+        picker.handle_key(KeyCode::Left.into());
+        let gpu = picker
+            .pool
+            .iter()
+            .position(|f| *f == JobField::Gres)
+            .unwrap();
+        picker.pool_state.select(Some(gpu));
+        picker.handle_key(KeyCode::Enter.into());
+        assert_eq!(picker.active.last().unwrap().format_code(), "%b");
+
+        picker.handle_key(KeyCode::Right.into());
+        assert!(matches!(
+            picker.handle_key(KeyCode::Enter.into()),
+            FieldAction::Noop
+        ));
+        assert!(picker.sort_list.is_empty());
+    }
 }

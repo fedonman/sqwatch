@@ -222,6 +222,7 @@ impl JobTable {
                         JobField::Nodes => job.num_nodes.to_string(),
                         JobField::Node => job.nodelist.clone().unwrap_or_else(|| "-".into()),
                         JobField::CPUs => job.num_cpus.to_string(),
+                        JobField::Gres => job.gres.clone().unwrap_or_else(|| "-".into()),
                         JobField::Time => job.time.clone(),
                         JobField::Memory => job.min_memory.clone(),
                         JobField::Account => job.account.clone().unwrap_or_else(|| "-".into()),
@@ -316,6 +317,38 @@ fn state_color(s: JobState) -> Color {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gpu_shows_the_model_and_count_or_a_dash() {
+        use ratatui::{Terminal, backend::TestBackend};
+
+        let mut table = JobTable::new();
+        table.set_jobs(vec![
+            Job {
+                gres: Some("gres:gpu:a100:2".into()),
+                ..Job::default()
+            },
+            Job::default(),
+        ]);
+        let mut visible = JobField::defaults();
+        visible.push(JobField::Gres);
+        let mut terminal = Terminal::new(TestBackend::new(120, 6)).unwrap();
+        terminal
+            .draw(|f| table.render(f, f.area(), &visible, &[], true))
+            .unwrap();
+        let buf = terminal.backend().buffer();
+        let gpu = (0..buf.area.width)
+            .find(|&x| buf[(x, 1)].symbol() == "G")
+            .unwrap();
+        let cell = |y: u16| {
+            (gpu..buf.area.width - 1)
+                .map(|x| buf[(x, y)].symbol())
+                .collect::<String>()
+        };
+        assert_eq!(cell(1).trim_end(), "GPU");
+        assert_eq!(cell(2).trim_end(), "gres:gpu:a100:2");
+        assert_eq!(cell(3).trim_end(), "-");
+    }
 
     #[test]
     fn job_colors_distinguish_suspended_and_unknown_states() {
