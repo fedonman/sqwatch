@@ -52,13 +52,14 @@ enum TextField {
     User,
     Name,
     Account,
+    JobId,
 }
 
 impl TextField {
     fn parse(self, value: &str) -> Result<Option<&str>, &'static str> {
         match self {
             Self::Account => parse_account(value),
-            Self::User | Self::Name => {
+            Self::User | Self::Name | Self::JobId => {
                 if value.is_empty() {
                     return Ok(None);
                 }
@@ -98,6 +99,7 @@ impl TextInput {
             },
             TextField::Name => "Job Name",
             TextField::Account => "Account",
+            TextField::JobId => "Job ID",
         }
     }
 
@@ -174,7 +176,7 @@ pub struct FilterTree {
     /// Cursor within the current section's item list
     item_idx: usize,
     // Text input state
-    inputs: [TextInput; 3],
+    inputs: [TextInput; 4],
     pub editing: bool,
 }
 
@@ -196,11 +198,12 @@ impl FilterTree {
         }
     }
 
-    fn text_inputs(params: &QueryParams) -> [TextInput; 3] {
+    fn text_inputs(params: &QueryParams) -> [TextInput; 4] {
         [
             TextInput::new(TextField::User, params.user.as_deref()),
             TextInput::new(TextField::Name, params.name_pattern.as_deref()),
             TextInput::new(TextField::Account, params.account.as_deref()),
+            TextInput::new(TextField::JobId, params.job_id_pattern.as_deref()),
         ]
     }
 
@@ -340,6 +343,7 @@ impl FilterTree {
                 params.user = None;
                 params.name_pattern = None;
                 params.account = None;
+                params.job_id_pattern = None;
                 self.sync_from_params(params);
                 FilterTreeAction::Applied
             }
@@ -361,6 +365,7 @@ impl FilterTree {
             TextField::User => params.user = value,
             TextField::Name => params.name_pattern = value,
             TextField::Account => params.account = value,
+            TextField::JobId => params.job_id_pattern = value,
         }
         self.editing = false;
         Ok(())

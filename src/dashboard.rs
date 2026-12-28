@@ -345,7 +345,7 @@ impl Dashboard {
         }
     }
 
-    /// Apply the user and job-name regex filters to `jobs`, returning a
+    /// Apply local regex filters to `jobs`, returning a
     /// stat string per filter that removed rows. Shared by the synchronous
     /// startup reload and the async fetch path.
     fn run_regex_filters(&mut self, jobs: &mut Vec<Job>) -> Vec<String> {
@@ -357,11 +357,18 @@ impl Dashboard {
                 Err(e) => self.flash(format!("Invalid user regex pattern: {}", e), 3),
             }
         }
-        if let Some(pat) = self.params.name_pattern.clone() {
-            match Self::apply_regex_filter(jobs, &pat, |j| &j.name) {
+        if let Some(pat) = self.params.name_pattern.as_deref() {
+            match Self::apply_regex_filter(jobs, pat, |j| &j.name) {
                 Ok(Some(stat)) => stats.push(format!("name: {}", stat)),
                 Ok(None) => {}
                 Err(e) => self.flash(format!("Invalid name regex pattern: {}", e), 3),
+            }
+        }
+        if let Some(pat) = self.params.job_id_pattern.as_deref() {
+            match Self::apply_regex_filter(jobs, pat, |j| &j.job_id) {
+                Ok(Some(stat)) => stats.push(format!("job ID: {stat}")),
+                Ok(None) => {}
+                Err(e) => self.flash(format!("Invalid job ID regex pattern: {e}"), 3),
             }
         }
         stats
@@ -1159,6 +1166,9 @@ impl Dashboard {
         }
         if let Some(ref n) = self.params.name_pattern {
             parts.push(format!("name_regex={}", n));
+        }
+        if let Some(pattern) = &self.params.job_id_pattern {
+            parts.push(format!("job_id_regex={pattern}"));
         }
         if !self.params.nodes.is_empty() {
             parts.push(format!("nodes={}", self.params.nodes.join(",")));

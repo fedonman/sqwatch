@@ -29,6 +29,8 @@ pub struct SavedFilters {
     pub nodes: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name_pattern: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub job_id_pattern: Option<String>,
 }
 
 impl SavedFilters {
@@ -41,6 +43,7 @@ impl SavedFilters {
             qos: params.qos.clone(),
             nodes: params.nodes.clone(),
             name_pattern: params.name_pattern.clone(),
+            job_id_pattern: params.job_id_pattern.clone(),
         }
     }
 
@@ -69,6 +72,13 @@ impl SavedFilters {
         {
             params.name_pattern = None;
             warnings.push("Invalid saved name regex (all names)".into());
+        }
+        params.job_id_pattern = self.job_id_pattern.clone();
+        if let Some(pattern) = &params.job_id_pattern
+            && regex::Regex::new(pattern).is_err()
+        {
+            params.job_id_pattern = None;
+            warnings.push("Invalid saved job ID regex (all job IDs)".into());
         }
 
         params.statuses.clear();

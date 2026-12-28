@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The filter sidebar can restrict jobs to a Slurm account and save the selection. [PR #139](https://github.com/fedonman/sqwatch/pull/139)
 - The job detail popup can refresh the selected job’s cached snapshot on demand. [PR #141](https://github.com/fedonman/sqwatch/pull/141)
 - Press `i` in the job table to copy full IDs for marked jobs or the focused row. [PR #143](https://github.com/fedonman/sqwatch/pull/143)
+- The filter sidebar accepts a job ID pattern that runs before array grouping. [PR #145](https://github.com/fedonman/sqwatch/pull/145)
 
 ### Fixed
 

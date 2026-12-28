@@ -48,6 +48,8 @@ pub struct QueryParams {
     pub partitions: Vec<String>,
     pub qos: Vec<String>,
     pub name_pattern: Option<String>,
+    /// Matched locally against the `%i` value before grouping array tasks.
+    pub job_id_pattern: Option<String>,
     pub nodes: Vec<String>,
     pub fmt: String,
     /// Sort fields in priority order: (field_code, ascending).
@@ -63,6 +65,7 @@ impl Default for QueryParams {
             partitions: Vec::new(),
             qos: Vec::new(),
             name_pattern: None,
+            job_id_pattern: None,
             nodes: Vec::new(),
             fmt: ["%i", "%j", "%u", "%T", "%M", "%N", "%C", "%m", "%P", "%q"].join(FIELD_SEP),
             ordering: vec![("i".to_string(), true)],
