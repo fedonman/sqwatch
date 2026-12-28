@@ -2,14 +2,17 @@
 
 mod support;
 
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::{Terminal, backend::TestBackend};
 use sqwatch::{
     backend::{
-        JobState,
+        Job, JobState,
         commands::{
             cancel_jobs, check_slurm_available, list_nodes, list_qos, run_cmd, scontrol_show_job,
         },
         query::{QueryParams, fetch_jobs},
     },
+    core::input::Signal,
     dashboard::Dashboard,
 };
 use support::{calls, with_slurm};
@@ -42,10 +45,13 @@ fn job_details_and_cancellation_use_the_requested_ids() {
         assert_eq!(calls("scontrol"), [["show", "job", "1001", "-o"]]);
 
         let rt = Builder::new_current_thread().build().unwrap();
-        rt.block_on(cancel_jobs(Vec::new())).unwrap();
+        let report = rt.block_on(cancel_jobs(Vec::new()));
+        assert_eq!(report.confirmed, 0);
+        assert!(report.errors.is_empty());
         assert!(calls("scancel").is_empty());
-        rt.block_on(cancel_jobs(vec!["1001".into(), "1002_3".into()]))
-            .unwrap();
+        let report = rt.block_on(cancel_jobs(vec!["1001".into(), "1002_3".into()]));
+        assert_eq!(report.confirmed, 2);
+        assert!(report.errors.is_empty());
         assert_eq!(calls("scancel"), [["1001", "1002_3"]]);
     });
 }
@@ -66,8 +72,17 @@ fn failed_commands_report_the_controller_error() {
         assert_eq!(err.to_string(), "sinfo: controller unavailable");
         let err = rt.block_on(list_qos()).unwrap_err();
         assert_eq!(err.to_string(), "sacctmgr: controller unavailable");
-        assert!(rt.block_on(cancel_jobs(vec!["1001".into()])).is_err());
-        assert_eq!(calls("scancel"), [["1001"]]);
+        let ids = (1001..1202).map(|id| id.to_string()).collect();
+        let report = rt.block_on(cancel_jobs(ids));
+        assert_eq!(report.confirmed, 0);
+        assert_eq!(
+            report.errors,
+            [
+                "Batch 1: scancel: controller unavailable",
+                "Batch 2: scancel: controller unavailable",
+            ]
+        );
+        assert_eq!(calls("scancel").len(), 2);
     });
 }
 
@@ -79,7 +94,84 @@ fn only_the_first_invocation_fails_when_requested() {
             .block_on(run_cmd("scancel", vec!["1001".into()]))
             .unwrap();
         assert_eq!(out.status.code(), Some(42));
-        rt.block_on(cancel_jobs(vec!["1002".into()])).unwrap();
+        let report = rt.block_on(cancel_jobs(vec!["1002".into()]));
+        assert_eq!(report.confirmed, 1);
+        assert!(report.errors.is_empty());
         assert_eq!(calls("scancel"), [["1001"], ["1002"]]);
+    });
+}
+
+/// Close the input channel after one key so the event loop returns after
+/// drawing the result, without sending an Esc that would dismiss the prompt.
+fn press(dashboard: &mut Dashboard, key: KeyEvent) -> String {
+    let (tx, rx) = std::sync::mpsc::channel();
+    dashboard.input.rx = rx;
+    tx.send(Signal::Keyboard(key)).unwrap();
+    drop(tx);
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    let err = dashboard.run(&mut terminal).unwrap_err();
+    assert_eq!(err.to_string(), "input worker thread stopped unexpectedly");
+    terminal
+        .backend()
+        .buffer()
+        .content
+        .iter()
+        .map(|cell| cell.symbol())
+        .collect()
+}
+
+#[test]
+fn cancellation_sends_all_previewed_batches_after_an_error() {
+    with_slurm("fail-first-scancel", || {
+        let mut dashboard = Dashboard::new().unwrap();
+        let jobs = (90000..90500)
+            .map(|id| Job {
+                job_id: id.to_string(),
+                ..Job::default()
+            })
+            .collect();
+        dashboard.table.set_jobs(jobs);
+        dashboard.table.mark_all();
+        let ids = dashboard.table.marked_job_ids();
+        let prompt = press(
+            &mut dashboard,
+            KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL),
+        );
+        assert!(prompt.contains("Cancel 500 selected jobs? (y/n)"));
+        assert!(prompt.contains("90000, 90001, 90002, …"));
+        assert!(calls("scancel").is_empty());
+
+        // A refresh while the prompt is open must not change its targets.
+        dashboard.table.set_jobs(Vec::new());
+        let result = press(
+            &mut dashboard,
+            KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE),
+        );
+        assert_eq!(calls("scancel"), ids.chunks(200).collect::<Vec<_>>());
+        assert!(result.contains("300 of 500 cancellations confirmed."));
+        assert!(result.contains("Batch 1: scancel:"));
+        assert!(result.contains("unavailable"));
+    });
+}
+
+#[test]
+fn only_a_confirmed_nonempty_selection_runs_scancel() {
+    with_slurm("ok", || {
+        let mut dashboard = Dashboard::new().unwrap();
+        let cancel = KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL);
+        let yes = KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE);
+        assert!(press(&mut dashboard, cancel).contains("No jobs selected"));
+        press(&mut dashboard, yes);
+        dashboard.table.mark_all();
+        let ids = dashboard.table.marked_job_ids();
+        for dismiss in [KeyCode::Char('n'), KeyCode::Esc] {
+            assert!(press(&mut dashboard, cancel).contains(&ids.join(", ")));
+            press(&mut dashboard, KeyEvent::new(dismiss, KeyModifiers::NONE));
+            press(&mut dashboard, yes);
+        }
+        assert!(calls("scancel").is_empty());
+        press(&mut dashboard, cancel);
+        assert!(press(&mut dashboard, yes).contains("Cancelled 3 job(s)"));
+        assert_eq!(calls("scancel"), [ids]);
     });
 }

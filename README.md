@@ -28,7 +28,7 @@ A lightweight terminal UI for watching and managing SLURM job queues in real tim
 - **Custom output widgets.** Add your own file-watching panels for any job output files. JSON is pretty-printed for you.
 - **Widget layout.** Toggle individual panels on and off (filters, script, stdout, stderr, custom widgets) and save the layout you prefer.
 - **Clipboard support.** Copy a widget's contents to the system clipboard with OSC 52, which works over SSH and inside tmux without X11 or Wayland.
-- **Bulk actions.** Select one job or many and cancel them together after a confirmation prompt. Any errors from `scancel` show up in the flash notification bar.
+- **Bulk actions.** Select jobs and press `Ctrl+X` to check the count and first few job IDs before cancelling. If a batch fails, sqwatch still sends the remaining batches to `scancel` and shows the errors. The confirmed count includes only jobs in successful batches.
 
 ## Requirements
 

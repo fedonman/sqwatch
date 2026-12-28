@@ -3,7 +3,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Style},
     text::{Line, Span},
-    widgets::{Block, Paragraph},
+    widgets::{Block, Paragraph, Wrap},
 };
 
 use crate::dashboard::FocusWidget;
@@ -246,11 +246,26 @@ pub fn render_titlebar(frame: &mut Frame, area: Rect, username: &str, flash: Opt
         ));
     }
 
-    let widget = Paragraph::new(Line::from(left_spans)).style(bar_style);
+    let left = Line::from(left_spans);
+    let user_text = format!("  {}  ", username);
+    // Give long notices the space beside the logo so the username can't
+    // overwrite the error at the end of a message.
+    if let Some(msg) = flash
+        && (left.width() + user_text.len() > usize::from(row.width) || msg.contains('\n'))
+    {
+        let notice = Paragraph::new(msg)
+            .style(bar_style.fg(FLASH_COLOR))
+            .wrap(Wrap { trim: true });
+        let height = notice.line_count(row.width).min(usize::from(area.height)) as u16;
+        let y = area.y + (area.height - height) / 2;
+        frame.render_widget(notice, Rect { y, height, ..row });
+        return;
+    }
+
+    let widget = Paragraph::new(left).style(bar_style);
     frame.render_widget(widget, row);
 
     // Right-aligned user info
-    let user_text = format!("  {}  ", username);
     let user_width = user_text.len() as u16;
     if row.width > user_width + 2 {
         let user_area = Rect {
