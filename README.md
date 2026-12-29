@@ -10,7 +10,7 @@
 
 Watch and manage Slurm jobs from your terminal. Filter the queue, check why a job is pending, track arrays, and follow live logs alongside your batch script.
 
-[Documentation](https://github.com/fedonman/sqwatch/tree/main/docs) · [82-second tour](https://github.com/fedonman/sqwatch/blob/main/docs/public/demos/overview.gif) · [Releases](https://github.com/fedonman/sqwatch/releases/latest)
+[Documentation](https://fedonman.github.io/sqwatch/)· [82-second tour](https://github.com/fedonman/sqwatch/blob/main/docs/public/demos/overview.gif) · [Releases](https://github.com/fedonman/sqwatch/releases/latest)
 
 ## Quick start
 
