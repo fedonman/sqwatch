@@ -60,9 +60,9 @@ If you construct `QueryParams` or `SavedFilters` with a struct literal, add `acc
 - Help and version flags reject extra arguments with exit status 2. [PR #135](https://github.com/fedonman/sqwatch/pull/135)
 - Concurrent fake Slurm commands now fail exactly once per program in `fail-first` scenarios. [PR #137](https://github.com/fedonman/sqwatch/pull/137)
 - Clearing a log resets the cached wrapped row count and scroll window. [PR #169](https://github.com/fedonman/sqwatch/pull/169)
-- Switching to a different file discards queued updates from the previous job, even when the new file does not exist yet.
-- Refreshing job details updates the script, stdout and stderr panels when their paths change.
-- Long filter choices wrap in the sidebar so you can distinguish QoS names that share a prefix.
+- Switching to a different file discards queued updates from the previous job, even when the new file does not exist yet. [PR #171](https://github.com/fedonman/sqwatch/pull/171)
+- Refreshing job details updates the script, stdout and stderr panels when their paths change. [PR #171](https://github.com/fedonman/sqwatch/pull/171)
+- Long filter choices wrap in the sidebar so you can distinguish QoS names that share a prefix. [PR #171](https://github.com/fedonman/sqwatch/pull/171)
 
 ## [0.4.0] - 2026-12-28
 
