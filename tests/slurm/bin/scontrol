@@ -1,5 +1,12 @@
 #!/bin/sh
 . "${0%/*}/common.sh"
+if [ "$SQWATCH_SLURM_SCENARIO" = changed-paths ]; then
+    prefix=$HOME/old
+    if [ -f "$log.initial" ]; then prefix=$HOME/new; fi
+    : > "$log.initial"
+    echo "JobId=$3 JobState=RUNNING Command=$prefix.sh StdOut=$prefix.out StdErr=$prefix.err"
+    exit 0
+fi
 if [ "$3" = 1002 ]; then
     if [ "$SQWATCH_SLURM_SCENARIO" = job-starts ]; then
         if [ -f "$log.pending" ]; then
