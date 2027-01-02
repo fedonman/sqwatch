@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-02
+
+You can now filter jobs by account or job ID, copy IDs with `i` and refresh open job details with `r`. The [new guide](https://fedonman.github.io/sqwatch/) includes 15 animated demos.
+
+### Rust API compatibility
+
+If you construct `QueryParams` or `SavedFilters` with a struct literal, add `account` and `job_id_pattern` or use `..Default::default()`. Both fields default to `None`, so existing saved filters still load. Update exhaustive matches on `JobState` to handle `Configuring`, `StageOut`, `Deadline` and `Requeued`.
+
 ### Added
 
 - The filter sidebar can restrict jobs to a Slurm account and save the selection. [PR #139](https://github.com/fedonman/sqwatch/pull/139)
@@ -52,6 +60,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Help and version flags reject extra arguments with exit status 2. [PR #135](https://github.com/fedonman/sqwatch/pull/135)
 - Concurrent fake Slurm commands now fail exactly once per program in `fail-first` scenarios. [PR #137](https://github.com/fedonman/sqwatch/pull/137)
 - Clearing a log resets the cached wrapped row count and scroll window. [PR #169](https://github.com/fedonman/sqwatch/pull/169)
+- Switching to a different file discards queued updates from the previous job, even when the new file does not exist yet.
+- Refreshing job details updates the script, stdout and stderr panels when their paths change.
+- Long filter choices wrap in the sidebar so you can distinguish QoS names that share a prefix.
 
 ## [0.4.0] - 2026-12-28
 

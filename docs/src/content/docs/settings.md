@@ -27,7 +27,7 @@ NO_COLOR=1 sqwatch
 
 ## Clipboard over SSH
 
-Press <kbd>Ctrl+C</kbd> in a script, log or custom panel. sqwatch sends an OSC 52 request to your local terminal. A copy notice confirms the request was sent. The terminal decides whether to update the clipboard.
+Press <kbd>i</kbd> in the job table to copy job IDs or <kbd>Ctrl+C</kbd> in a script, log or custom panel to copy its contents. sqwatch sends an OSC 52 request to your local terminal. A copy notice confirms the request was sent. The terminal decides whether to update the clipboard.
 
 If pasting still returns old text, check whether your local terminal allows OSC 52 clipboard writes. Inside tmux, run these checks.
 

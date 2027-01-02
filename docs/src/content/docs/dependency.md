@@ -16,4 +16,4 @@ When a report is waiting for a training run, use the job details to find out whi
 3. Press <kbd>Esc</kbd> and locate `7210` in the table. If it’s missing, check your [filters](../filters/), including the selected states.
 4. Watch the queue refresh. Once the upstream job succeeds, the report can run when Slurm allocates resources.
 
-If the job still waits, check the [start estimate](../priority/). On **unreleased** builds, press <kbd>r</kbd> in the popup to update the cached reason and dependency.
+Press <kbd>r</kbd> in the popup to update the cached reason and dependency. If the job still waits, check the [start estimate](../priority/).

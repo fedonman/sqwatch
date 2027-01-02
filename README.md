@@ -37,7 +37,8 @@ Use `Up` and `Down` to choose a job, `Enter` to inspect it, and `?` for help. Pr
 | Where | Keys |
 | --- | --- |
 | Dashboard | `Tab` / `Shift+Tab` switch panels. `Ctrl+W` chooses panels. `[` / `]` resize the table. `-` / `+` adjust the refresh interval. |
-| Job table | `Ctrl+C` configures columns and sorting. `g` groups or expands arrays. `i` copies job IDs on the main branch. |
+| Job table | `Ctrl+C` configures columns and sorting. `g` groups or expands arrays. `i` copies marked job IDs or the focused ID. |
+| Job details | `Enter` opens the selected job. `r` refreshes its details. `Esc` closes the popup. |
 | Selection | `Space` marks a row. `Ctrl+A` toggles all rows. `Ctrl+X` opens the cancellation prompt. |
 | Filters | `Enter` edits or applies a field. `Left` / `Right` move the cursor. `Ctrl+U` clears the field. `Ctrl+S` saves filters. |
 | Scripts and logs | `PageUp` / `PageDown` or `Ctrl+U` / `Ctrl+D` scroll. `Shift+Up` / `Shift+Down` change jobs. `Ctrl+C` copies text. |

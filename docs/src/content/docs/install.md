@@ -53,9 +53,9 @@ Move with <kbd>↑</kbd> and <kbd>↓</kbd>. Press <kbd>Enter</kbd> for job deta
 
 The CLI accepts `--help` and `--version`. Set [filters](../filters/) inside the dashboard.
 
-## Try unreleased features
+## Install from source
 
-These guides cover the [main branch](https://github.com/fedonman/sqwatch). Sections marked **Unreleased** describe features added after v0.4.0. To try them with Cargo, install from source.
+To run the latest development version, install directly from GitHub.
 
 ```sh
 cargo install --git https://github.com/fedonman/sqwatch.git --branch main sqwatch
