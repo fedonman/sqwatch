@@ -14,8 +14,10 @@ demo:
 3. Compare weighted priority factors for each partition. In the demo, fair-share contributes most of the score.
 4. Close with <kbd>Esc</kbd> and reopen to check scheduling again. Queue refreshes skip these lookups.
 
+## Refresh job details
+
+Press <kbd>r</kbd> to refresh the cached `scontrol show job` details. The script and log panels follow any changed paths. If the job is still pending, close and reopen the popup to update the estimate and priority factors.
+
 ## Missing results
 
 The estimate comes from `squeue --start`. The breakdown requires `sprio` and Slurm’s multifactor priority plugin. For an array task, sqwatch needs the numeric ID from the start lookup to check priority. A compressed range gets neither lookup.
-
-**Unreleased** · Press <kbd>r</kbd> to refresh the cached `scontrol show job` details. This leaves the scheduling results unchanged.

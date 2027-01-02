@@ -1,4 +1,3 @@
-use crossbeam::channel::{Receiver, unbounded};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     Frame,
@@ -10,7 +9,7 @@ use serde_json::Value as JsonValue;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::core::live_file::{LiveFileMonitor, LogChunk, MonitorError};
+use crate::core::live_file::FileSubscription;
 use crate::views::theme::THEME;
 use crate::views::wrap_index::WrapIndex;
 
@@ -33,8 +32,7 @@ pub struct CustomOutputWidget {
     pub scroll_pos: usize,
     max_scroll: usize,
     wrap: WrapIndex,
-    monitor: Option<LiveFileMonitor>,
-    data_rx: Option<Receiver<Result<LogChunk, MonitorError>>>,
+    subscription: Option<FileSubscription>,
     fstate: FileState,
     display_content: String,
     /// When true, the view stays pinned to the tail as new content arrives.
@@ -53,8 +51,7 @@ impl CustomOutputWidget {
             scroll_pos: 0,
             max_scroll: 0,
             wrap: WrapIndex::default(),
-            monitor: None,
-            data_rx: None,
+            subscription: None,
             fstate: FileState::Missing,
             display_content: String::new(),
             follow: true,
@@ -67,22 +64,12 @@ impl CustomOutputWidget {
         self.work_dir = work_dir.map(String::from);
 
         // The monitor keeps its read offset when two jobs share a file.
-        if previous_path.is_some() && self.resolve_path() == previous_path {
+        let path = self.resolve_path();
+        if previous_path.is_some() && path == previous_path {
             return;
         }
 
-        self.content.clear();
-        self.scroll_pos = 0;
-        self.fstate = FileState::Missing;
-        self.follow = true;
-
-        if self.monitor.is_none() {
-            let (tx, rx) = unbounded();
-            self.monitor = Some(LiveFileMonitor::new(tx, POLL_INTERVAL));
-            self.data_rx = Some(rx);
-        }
-
-        self.refresh_watched_file();
+        self.watch(path);
     }
 
     fn resolve_path(&self) -> Option<PathBuf> {
@@ -90,28 +77,26 @@ impl CustomOutputWidget {
         Some(Path::new(work_dir).join(&self.filename))
     }
 
-    fn refresh_watched_file(&mut self) {
-        let path = self.resolve_path();
-        let Some(mon) = &mut self.monitor else { return };
-
-        match path {
-            Some(p) => {
-                mon.set_file_path(Some(p));
-                self.fstate = FileState::Pending;
-            }
-            None => {
-                mon.set_file_path(None);
-                self.fstate = FileState::Missing;
-                self.content.clear();
-            }
-        }
-        self.poll_updates();
+    fn watch(&mut self, path: Option<PathBuf>) {
+        self.content.clear();
+        self.display_content.clear();
+        self.scroll_pos = 0;
+        self.max_scroll = 0;
+        self.follow = true;
+        self.subscription = path.map(|path| FileSubscription::new(path, POLL_INTERVAL));
+        self.fstate = if self.subscription.is_some() {
+            FileState::Pending
+        } else {
+            FileState::Missing
+        };
     }
 
     pub fn poll_updates(&mut self) {
-        let Some(rx) = &self.data_rx else { return };
+        let Some(file) = &self.subscription else {
+            return;
+        };
 
-        while let Ok(result) = rx.try_recv() {
+        for result in file.updates.try_iter() {
             match result {
                 Ok(chunk) => {
                     chunk.apply_to(&mut self.content);
@@ -133,11 +118,9 @@ impl CustomOutputWidget {
         if self.job_id.as_deref() == Some(job_id) {
             // Update work_dir if it became available after initial setup
             // (e.g., %Z wasn't in the format string when the widget was first synced)
-            if work_dir.is_some() && self.work_dir.as_deref() != work_dir {
-                self.work_dir = work_dir.map(String::from);
-                self.refresh_watched_file();
+            if work_dir.is_none() || self.work_dir.as_deref() == work_dir {
+                return;
             }
-            return;
         }
         self.switch_job(job_id.to_string(), work_dir);
     }
@@ -145,13 +128,7 @@ impl CustomOutputWidget {
     pub fn clear_job(&mut self) {
         self.job_id = None;
         self.work_dir = None;
-        self.content.clear();
-        self.scroll_pos = 0;
-        self.fstate = FileState::Missing;
-        self.follow = true;
-        if let Some(m) = &mut self.monitor {
-            m.set_file_path(None);
-        }
+        self.watch(None);
     }
 
     pub fn scroll_up(&mut self) {
@@ -372,6 +349,19 @@ fn switching_jobs_keeps_a_shared_log_until_the_path_changes() {
     let mut log = fs::OpenOptions::new().append(true).open(&path).unwrap();
     writeln!(log, "second").unwrap();
     wait_for_content(&mut pane, "first\nsecond\n");
+
+    // Let an update queue before switching, as can happen between timer ticks.
+    writeln!(log, "old job").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let updates = &pane.subscription.as_ref().unwrap().updates;
+    while updates.is_empty() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!updates.is_empty());
+    pane.ensure_job("13", shared.join("missing").to_str());
+    pane.poll_updates();
+    assert!(pane.content.is_empty());
+    assert!(pane.display_content.is_empty());
 
     pane.ensure_job("13", other.to_str());
     wait_for_content(&mut pane, "other\n");

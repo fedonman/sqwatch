@@ -22,12 +22,12 @@ Press <kbd>?</kbd> in sqwatch for help. **Focus matters.** For example, <kbd>Ctr
 | --- | --- |
 | <kbd>↑</kbd> / <kbd>↓</kbd> | Move between jobs |
 | <kbd>Enter</kbd> | Open [job details](../priority/). Press again or use Esc to close |
+| <kbd>r</kbd> | Refresh the job snapshot while the details popup is open |
 | <kbd>g</kbd> | Group or expand [job arrays](../arrays/) |
+| <kbd>i</kbd> | Copy marked IDs in order, separated by commas, or the focused ID if nothing is marked. Groups contribute parent IDs |
 | <kbd>Ctrl+C</kbd> | Choose columns and sort order |
 | <kbd>Space</kbd> / <kbd>Ctrl+A</kbd> | Toggle marks on the current row or all rows |
 | <kbd>Ctrl+X</kbd> | Review [cancellation targets](../cancel/) before confirming |
-
-**Unreleased** · Press <kbd>i</kbd> to copy marked IDs in order, separated by commas, or the focused ID if nothing is marked. Groups contribute parent IDs. In the details popup, press <kbd>r</kbd> to refresh the job snapshot.
 
 ## Filters
 
@@ -38,7 +38,7 @@ Press <kbd>?</kbd> in sqwatch for help. **Focus matters.** For example, <kbd>Ctr
 | <kbd>Ctrl+U</kbd> / <kbd>Ctrl+W</kbd> | Clear a field or delete the previous word while editing |
 | <kbd>Esc</kbd> | Discard the current text edit |
 | <kbd>Ctrl+R</kbd> | Clear filters outside an edit |
-| <kbd>Ctrl+S</kbd> | Save filters. On main this also applies the active edit |
+| <kbd>Ctrl+S</kbd> | Apply the current edit and save filters |
 
 ## Columns and widgets
 

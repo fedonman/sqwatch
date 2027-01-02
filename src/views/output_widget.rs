@@ -1,4 +1,3 @@
-use crossbeam::channel::{Receiver, unbounded};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     Frame,
@@ -9,7 +8,7 @@ use ratatui::{
 use std::{path::PathBuf, time::Duration};
 
 use crate::backend::commands::JobDetail;
-use crate::core::live_file::{LiveFileMonitor, LogChunk, MonitorError};
+use crate::core::live_file::{FileSubscription, LogChunk};
 use crate::views::theme::THEME;
 use crate::views::wrap_index::WrapIndex;
 
@@ -47,10 +46,8 @@ pub struct OutputWidget {
     pub stderr_file: Option<String>,
     max_scroll: usize,
     wrap: WrapIndex,
-    monitor: Option<LiveFileMonitor>,
-    data_rx: Option<Receiver<Result<LogChunk, MonitorError>>>,
+    subscription: Option<FileSubscription>,
     fstate: FileState,
-    detail_applied: bool,
     /// When true, the view stays pinned to the tail as new content arrives.
     follow: bool,
 }
@@ -66,88 +63,60 @@ impl OutputWidget {
             stderr_file: None,
             max_scroll: 0,
             wrap: WrapIndex::default(),
-            monitor: None,
-            data_rx: None,
+            subscription: None,
             fstate: FileState::Missing,
-            detail_applied: false,
             follow: true,
         }
     }
 
     pub fn switch_job(&mut self, job_id: String) {
+        self.clear_job();
         self.job_id = Some(job_id);
-        self.stdout_file = None;
-        self.stderr_file = None;
-        self.content.clear();
-        self.scroll_pos = 0;
         self.fstate = FileState::Loading;
-        self.detail_applied = false;
-        self.follow = true;
+    }
 
-        if self.monitor.is_none() {
-            let (tx, rx) = unbounded();
-            self.monitor = Some(LiveFileMonitor::new(tx, POLL_INTERVAL));
-            self.data_rx = Some(rx);
+    /// The dashboard supplies a cached snapshot on every frame. Only changing
+    /// this stream's path should reset its subscription and scroll position.
+    pub fn set_detail(&mut self, detail: &JobDetail) {
+        if self.job_id.is_none() {
+            return;
         }
-
-        // Clear the current file watch while we wait for job detail
-        if let Some(m) = &mut self.monitor {
-            m.set_file_path(None);
+        let (old, new) = match self.stream {
+            StreamKind::Stdout => (&self.stdout_file, &detail.stdout_file),
+            StreamKind::Stderr => (&self.stderr_file, &detail.stderr_file),
+        };
+        let changed = self.fstate == FileState::Loading || old != new;
+        if self.stdout_file != detail.stdout_file {
+            self.stdout_file.clone_from(&detail.stdout_file);
+        }
+        if self.stderr_file != detail.stderr_file {
+            self.stderr_file.clone_from(&detail.stderr_file);
+        }
+        if changed {
+            self.watch(new.as_deref().filter(|path| !path.is_empty()));
         }
     }
 
-    /// Apply resolved job detail from the background resolver.
-    /// Idempotent. Returns immediately if the detail was already applied, or
-    /// if the pane has been cleared and so has no job to watch a log for.
-    pub fn set_detail(&mut self, detail: &JobDetail) {
-        if self.detail_applied || self.job_id.is_none() {
-            return;
-        }
-        self.detail_applied = true;
-
-        self.stdout_file = detail.stdout_file.clone();
-        self.stderr_file = detail.stderr_file.clone();
-
-        let has_current = match self.stream {
-            StreamKind::Stdout => self.stdout_file.as_ref().is_some_and(|p| !p.is_empty()),
-            StreamKind::Stderr => self.stderr_file.as_ref().is_some_and(|p| !p.is_empty()),
-        };
-
-        self.fstate = if has_current {
+    fn watch(&mut self, path: Option<&str>) {
+        self.content.clear();
+        self.scroll_pos = 0;
+        self.max_scroll = 0;
+        self.follow = true;
+        self.subscription =
+            path.map(|path| FileSubscription::new(PathBuf::from(path), POLL_INTERVAL));
+        self.fstate = if self.subscription.is_some() {
             FileState::Pending
         } else {
             FileState::Missing
         };
-
-        self.refresh_watched_file();
-    }
-
-    fn refresh_watched_file(&mut self) {
-        let Some(mon) = &mut self.monitor else { return };
-
-        let target = match self.stream {
-            StreamKind::Stdout => self.stdout_file.clone(),
-            StreamKind::Stderr => self.stderr_file.clone(),
-        };
-
-        match target {
-            Some(p) if !p.is_empty() => {
-                mon.set_file_path(Some(PathBuf::from(&p)));
-                self.fstate = FileState::Pending;
-            }
-            _ => {
-                mon.set_file_path(None);
-                self.fstate = FileState::Missing;
-                self.content.clear();
-            }
-        }
-        self.poll_updates();
     }
 
     pub fn poll_updates(&mut self) {
-        let Some(rx) = &self.data_rx else { return };
+        let Some(file) = &self.subscription else {
+            return;
+        };
 
-        while let Ok(result) = rx.try_recv() {
+        for result in file.updates.try_iter() {
             match result {
                 // Appending keeps every line already wrapped, so only a
                 // replacement has to be reported to the wrap index.
@@ -198,14 +167,9 @@ impl OutputWidget {
 
     pub fn clear_job(&mut self) {
         self.job_id = None;
-        self.content.clear();
-        self.scroll_pos = 0;
-        self.fstate = FileState::Missing;
-        self.detail_applied = false;
-        self.follow = true;
-        if let Some(m) = &mut self.monitor {
-            m.set_file_path(None);
-        }
+        self.stdout_file = None;
+        self.stderr_file = None;
+        self.watch(None);
     }
 
     pub fn render_inline(&mut self, frame: &mut Frame, area: Rect, focused: bool) {
@@ -348,6 +312,7 @@ mod tests {
         widget.set_detail(&detail);
         wait_for_content(&mut widget, "before\n");
 
+        let updates = widget.subscription.as_ref().unwrap().updates.clone();
         // What the dashboard does to a hidden pane on every frame and tick.
         widget.clear_job();
         widget.set_detail(&detail);
@@ -357,13 +322,7 @@ mod tests {
         thread::sleep(POLL_INTERVAL + Duration::from_millis(500));
         let _ = fs::remove_file(&path);
 
-        let queued: Vec<LogChunk> = widget
-            .data_rx
-            .as_ref()
-            .unwrap()
-            .try_iter()
-            .filter_map(Result::ok)
-            .collect();
+        let queued: Vec<LogChunk> = updates.try_iter().filter_map(Result::ok).collect();
         assert!(
             queued.iter().all(|chunk| match chunk {
                 LogChunk::Replace(text) | LogChunk::Append(text) => !text.contains("after"),

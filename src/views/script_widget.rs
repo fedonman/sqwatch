@@ -63,17 +63,22 @@ impl ScriptWidget {
 
     /// The detail can arrive before the first frame supplies the pane width.
     pub fn set_detail(&mut self, detail: &JobDetail) {
-        if self.path.is_some() || !self.loading {
+        if self.job_id.is_none() {
             return;
         }
-
-        let Some(script_path) = &detail.command else {
-            self.body = "No script found for this job. Maybe it's wrapped".into();
-            self.loading = false;
+        if self.path == detail.command && (self.path.is_some() || !self.loading) {
             return;
-        };
-
-        self.path = Some(script_path.clone());
+        }
+        // Discard any result still on its way from the previous command.
+        self.content_rx = None;
+        self.path.clone_from(&detail.command);
+        self.scroll_pos = 0;
+        self.max_scroll = 0;
+        self.body.clear();
+        self.loading = self.path.is_some();
+        if !self.loading {
+            self.body = "No script found for this job. Maybe it's wrapped".into();
+        }
     }
 
     fn spawn_load(&mut self, script_path: String, width: u16) {

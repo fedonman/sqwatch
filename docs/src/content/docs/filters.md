@@ -1,6 +1,6 @@
 ---
 title: Filter the queue
-description: Save a view by user, job name, state, partition, QoS or node. Filter by account and job ID on main.
+description: Save a view by user, job name, account, job ID, state, partition, QoS or node.
 sidebar:
   label: Job filters
 demo:
@@ -21,4 +21,4 @@ To see everyone’s jobs, edit **Username**, clear it with <kbd>Ctrl+U</kbd> and
 
 You can combine states, partitions, QoS and nodes. Outside a text field, <kbd>Ctrl+R</kbd> clears all filters. Save again to keep the change.
 
-**Unreleased** · **Account** matches one exact allocation. **Job ID** accepts a regular expression. Use `^12345$` for a job or `^12345_` for all rows of an [array](../arrays/), including compressed ranges.
+**Account** matches one exact allocation. **Job ID** accepts a regular expression. Use `^12345$` for a job or `^12345_` for all rows of an [array](../arrays/), including compressed ranges.

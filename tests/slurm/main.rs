@@ -725,6 +725,46 @@ fn wait_for_details(dashboard: &mut Dashboard) -> String {
 }
 
 #[test]
+fn refreshing_details_follows_changed_script_and_log_paths() {
+    use std::time::{Duration, Instant};
+
+    with_slurm("changed-paths", || {
+        let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+        for prefix in ["old", "new"] {
+            for ext in ["sh", "out", "err"] {
+                let name = format!("{prefix}.{ext}");
+                fs::write(home.join(&name), &name).unwrap();
+            }
+        }
+        save_layout(&VisibleWidgets {
+            stderr: true,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut dashboard = Dashboard::new().unwrap();
+        dashboard.script.has_bat = false;
+        dashboard.refresh_secs = 60;
+        for (key, prefix) in [(KeyCode::Enter, "old"), (KeyCode::Char('r'), "new")] {
+            press(&mut dashboard, key.into());
+            wait_for_details(&mut dashboard);
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while dashboard.stdout_widget.content != format!("{prefix}.out")
+                || dashboard.stderr_widget.content != format!("{prefix}.err")
+                || dashboard.script.body != format!("{prefix}.sh")
+            {
+                assert!(
+                    Instant::now() < deadline,
+                    "panels did not load {prefix} files"
+                );
+                std::thread::sleep(Duration::from_millis(10));
+                send(&mut dashboard, Signal::Timer);
+            }
+        }
+        assert_eq!(calls("scontrol"), [["show", "job", "1001", "-o"]; 2]);
+    });
+}
+
+#[test]
 fn enter_keeps_the_requested_job_when_a_refresh_changes_focus() {
     with_slurm("job-starts", || {
         let mut dashboard = Dashboard::new().unwrap();

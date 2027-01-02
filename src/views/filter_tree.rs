@@ -509,6 +509,7 @@ impl FilterTree {
 
         // ── Section items in the remaining space ──
         let mut lines: Vec<Line> = Vec::new();
+        let mut cursor_line = 0;
         for (si, sec) in SECTION_ORDER.iter().enumerate() {
             let header = match sec {
                 Section::States if params.statuses.is_empty() => "States (all)",
@@ -539,8 +540,7 @@ impl FilterTree {
                 known_nodes,
             );
             for (ii, (label, checked)) in items.iter().enumerate() {
-                let is_cursor = focused
-                    && self.focus == Focus::SectionItem
+                let is_cursor = self.focus == Focus::SectionItem
                     && si == self.section_idx
                     && ii == self.item_idx;
                 let mark = if *checked { "\u{25c6}" } else { "\u{25c7}" };
@@ -550,28 +550,38 @@ impl FilterTree {
                     THEME.unchecked
                 };
 
-                let item_label = truncate(label, (list_area.width as usize).saturating_sub(5));
-                let text = format!("  {} {}", mark, item_label);
-
                 let mut style = Style::default().fg(color);
-                if is_cursor {
+                if focused && is_cursor {
                     style = style.fg(THEME.highlight).add_modifier(Modifier::BOLD);
                 }
 
-                lines.push(Line::from(Span::styled(text, style)));
+                // Keep the entire name visible, including suffixes that distinguish
+                // similar QoS names. Continuation rows belong to the same checkbox.
+                let mut text = format!("  {mark} ");
+                let width = usize::from(list_area.width);
+                if label.len() <= width - 4 {
+                    text.push_str(label);
+                } else {
+                    let mut used = 4;
+                    for grapheme in label.graphemes(true) {
+                        let columns = Span::raw(grapheme).width();
+                        if used + columns > width {
+                            lines.push(Line::styled(text, style));
+                            text = "  ".into();
+                            used = 2;
+                        }
+                        text.push_str(grapheme);
+                        used += columns;
+                    }
+                }
+                if is_cursor {
+                    cursor_line = lines.len();
+                }
+                lines.push(Line::styled(text, style));
             }
         }
 
-        // Scroll to keep section cursor visible
-        let cursor_line =
-            self.section_cursor_line(known_states, known_partitions, known_qos, known_nodes);
-        let visible_height = list_area.height as usize;
-        let scroll = if cursor_line >= visible_height {
-            cursor_line - visible_height + 1
-        } else {
-            0
-        };
-
+        let scroll = (cursor_line + 1).saturating_sub(usize::from(list_area.height));
         let widget = Paragraph::new(lines).scroll((scroll as u16, 0));
         frame.render_widget(widget, list_area);
     }
@@ -625,27 +635,6 @@ impl FilterTree {
         };
         let widget = widget.style(Style::default().fg(text_color)).block(blk);
         frame.render_widget(widget, area);
-    }
-
-    /// Cursor line within the section list only (for scroll calculation).
-    fn section_cursor_line(
-        &self,
-        known_states: &[JobState],
-        known_partitions: &[String],
-        known_qos: &[String],
-        known_nodes: &[String],
-    ) -> usize {
-        if self.focus != Focus::SectionItem {
-            return 0;
-        }
-        let mut pos = 0;
-        for sec in SECTION_ORDER.iter().take(self.section_idx) {
-            pos += 1; // header
-            pos += self.section_len(*sec, known_states, known_partitions, known_qos, known_nodes);
-        }
-        pos += 1; // current section header
-        pos += self.item_idx;
-        pos
     }
 
     fn section_items_checked(
@@ -707,6 +696,41 @@ mod tests {
 
     fn press(tree: &mut FilterTree, params: &mut QueryParams, code: KeyCode) -> FilterTreeAction {
         tree.handle_key(KeyEvent::from(code), params, &[], &[], &[], &[])
+    }
+
+    #[test]
+    fn long_qos_names_show_their_distinguishing_suffixes() {
+        let qos = [
+            "research_group_long_gpu".into(),
+            "research_group_long_cpu".into(),
+        ];
+        let mut tree = FilterTree::new();
+        tree.focus = Focus::SectionItem;
+        tree.section_idx = SECTION_ORDER
+            .iter()
+            .position(|s| *s == Section::QoS)
+            .unwrap();
+        tree.item_idx = 1;
+        let mut params = QueryParams::default();
+        tree.handle_key(Enter.into(), &mut params, &[], &[], &qos, &[]);
+        assert_eq!(params.qos, [qos[1].clone()]);
+
+        let mut terminal = Terminal::new(TestBackend::new(SIDEBAR_WIDTH, 18)).unwrap();
+        let frame = terminal
+            .draw(|frame| {
+                tree.render(frame, frame.area(), true, &params, &[], &[], &qos, &[]);
+            })
+            .unwrap();
+        let screen: String = frame
+            .buffer
+            .content
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect();
+        assert!(
+            screen.contains("_gpu") && screen.contains("_cpu"),
+            "{screen}"
+        );
     }
 
     #[test]
