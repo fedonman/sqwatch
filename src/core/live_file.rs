@@ -56,6 +56,25 @@ pub struct LiveFileMonitor {
     tracked_path: Option<PathBuf>,
 }
 
+/// One pane's subscription to one file. Replacing it drops both the watch
+/// and any unread updates, including errors from the previous file.
+pub(crate) struct FileSubscription {
+    _monitor: LiveFileMonitor,
+    pub updates: Receiver<StreamResult>,
+}
+
+impl FileSubscription {
+    pub fn new(path: PathBuf, poll_interval: Duration) -> Self {
+        let (tx, updates) = unbounded();
+        let mut monitor = LiveFileMonitor::new(tx, poll_interval);
+        monitor.set_file_path(Some(path));
+        Self {
+            _monitor: monitor,
+            updates,
+        }
+    }
+}
+
 struct FileObserver {
     output: Sender<StreamResult>,
     inbox: Receiver<MonitorMsg>,
